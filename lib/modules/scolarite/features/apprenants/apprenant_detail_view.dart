@@ -884,20 +884,22 @@ class ApprenantDetailView extends ConsumerWidget {
               icon: Icons.error_outline,
             ),
           ),
-          // Le dossier de pension et les décorations. Ils ne tiennent pas
-          // à la phase : un stagiaire comme un membre du personnel porte
-          // des décorations, et tout militaire a un dossier de pension.
-          const SizedBox(height: 20),
-          const SectionHeader(title: 'Dossier de pension'),
-          const SizedBox(height: 12),
-          _DossierPensionSection(apprenant: apprenant),
-          const SizedBox(height: 20),
-          const SectionHeader(title: 'Décorations'),
-          const SizedBox(height: 12),
-          _DecorationsSection(apprenant: apprenant, peutEcrire: showActions),
-          // Le journal des mouvements ne tient que le personnel : un élève
-          // change de phase, pas de service.
-          if (apprenant.type == ApprenantType.personnel) ...[
+          // Trois rubriques du personnel, et de lui seul.
+          //
+          // Le dossier de pension et les décorations relèvent des ressources
+          // humaines, comme leurs onglets : un élève ne part pas à la
+          // retraite depuis l'école, et on ne décore pas une promotion en
+          // cours d'instruction. Le journal des mouvements suit la même
+          // règle — un élève change de phase, pas de service.
+          if (apprenant.tientDeLaCarriere) ...[
+            const SizedBox(height: 20),
+            const SectionHeader(title: 'Dossier de pension'),
+            const SizedBox(height: 12),
+            _DossierPensionSection(apprenant: apprenant),
+            const SizedBox(height: 20),
+            const SectionHeader(title: 'Décorations'),
+            const SizedBox(height: 12),
+            _DecorationsSection(apprenant: apprenant, peutEcrire: showActions),
             const SizedBox(height: 20),
             const SectionHeader(title: 'Mouvements'),
             const SizedBox(height: 12),

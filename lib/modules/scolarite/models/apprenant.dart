@@ -282,6 +282,18 @@ class Apprenant {
   /// premiers manquent, la carte annonce « Aucun diplôme renseigné » — et se
   /// contredit aussitôt si une ligne en nomme un. Ce témoin sert à taire ce
   /// message : il ne doit paraître que si la carte est vraiment vide.
+  /// Cette fiche relève-t-elle des ressources humaines ?
+  ///
+  /// Trois rubriques ne regardent que le personnel de l'école : le dossier
+  /// de pension, les décorations et le journal des mouvements. Ce sont des
+  /// faits de carrière, pas de scolarité — un élève ne part pas à la
+  /// retraite depuis l'école, on ne décore pas une promotion en cours
+  /// d'instruction, et un élève change de phase, pas de service.
+  ///
+  /// La règle suit celle des onglets : `Bureau.personnel` est le seul à les
+  /// porter, et il ne tient que des fiches de ce type.
+  bool get tientDeLaCarriere => type == ApprenantType.personnel;
+
   bool get aUneFormationCivile =>
       (diplomeCivil ?? '').trim().isNotEmpty ||
       (qualification ?? '').trim().isNotEmpty ||

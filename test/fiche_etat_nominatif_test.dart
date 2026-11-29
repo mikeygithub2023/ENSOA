@@ -74,6 +74,48 @@ void main() {
   // lignes. Sans pastille elle annonçait « Aucun diplôme renseigné » au-dessus
   // d'une ligne qui en nommait un — le lieutenant-colonel DJAMA s'y est vu
   // refuser son DESS. Ce témoin fait taire le message.
+  // Le dossier de pension, les décorations et le journal des mouvements
+  // sont des faits de carrière : ils ne paraissent que sur la fiche d'un
+  // membre du personnel. Un élève les portait encore après que les onglets
+  // les eurent perdus — la fiche suit maintenant la même règle.
+  group('les rubriques de carrière', () {
+    test('le personnel les porte', () {
+      expect(_personnel.tientDeLaCarriere, isTrue);
+    });
+
+    test("ni l'élève ni le stagiaire ne les portent", () {
+      expect(_eleve.tientDeLaCarriere, isFalse);
+      expect(
+        const Apprenant(
+          id: 's-2',
+          divisionId: 'd-dfc',
+          type: ApprenantType.stagiaire,
+          nom: 'TRAORE',
+          prenom: 'Sita',
+          statut: ApprenantStatut.actif,
+        ).tientDeLaCarriere,
+        isFalse,
+      );
+    });
+
+    // Un état nominatif rempli ne suffit pas : c'est le type qui tranche.
+    test("un élève à l'état nominatif rempli ne les gagne pas", () {
+      expect(
+        const Apprenant(
+          id: 'e-3',
+          divisionId: 'd-dfi',
+          type: ApprenantType.eleve,
+          nom: 'KONE',
+          prenom: 'Ali',
+          statut: ApprenantStatut.actif,
+          numeroMecano: '104699',
+          matriculeSolde: '00106000467',
+        ).tientDeLaCarriere,
+        isFalse,
+      );
+    });
+  });
+
   group('la formation civile', () {
     test('un diplôme civil suffit à la remplir', () {
       expect(
