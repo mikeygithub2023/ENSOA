@@ -75,11 +75,6 @@ void main() {
 
     test('ni la scolarité ni les RH ne reçoivent de note', () {
       final onglets = ongletsDuBureau(Bureau.scolarite, avecClasse: true);
-      // Les deux bureaux posent les mêmes questions : seul change à qui.
-      expect(
-        ongletsDuBureau(Bureau.personnel, avecClasse: true),
-        ongletsDuBureau(Bureau.scolarite, avecClasse: true),
-      );
       expect(onglets, [
         OngletEffectif.priseArmes,
         OngletEffectif.effectif,
@@ -88,13 +83,48 @@ void main() {
         OngletEffectif.permissions,
         OngletEffectif.absences,
         OngletEffectif.locauxDisciplinaires,
-        // Les deux dernières ne relèvent pas du jour mais du dossier :
-        // elles ferment la barre.
-        OngletEffectif.dossierPension,
-        OngletEffectif.decorations,
       ]);
       expect(onglets, isNot(contains(OngletEffectif.resultats)));
       expect(onglets, isNot(contains(OngletEffectif.controles)));
+    });
+
+    // Le dossier de pension et les décorations ne regardent que le
+    // personnel. Un élève ne part pas à la retraite depuis l'école, et on
+    // ne décore pas une promotion en cours d'instruction : ces deux
+    // onglets n'ouvriraient à la scolarité qu'une liste vide.
+    test('le dossier et les décorations sont aux RH seules', () {
+      for (final avecClasse in [true, false]) {
+        final rh = ongletsDuBureau(Bureau.personnel, avecClasse: avecClasse);
+        expect(rh, contains(OngletEffectif.dossierPension));
+        expect(rh, contains(OngletEffectif.decorations));
+        // Et elles ferment la barre, après ce qui se relève au quotidien.
+        expect(rh.sublist(rh.length - 2), [
+          OngletEffectif.dossierPension,
+          OngletEffectif.decorations,
+        ]);
+
+        for (final autre in [Bureau.instruction, Bureau.scolarite]) {
+          final onglets = ongletsDuBureau(autre, avecClasse: avecClasse);
+          expect(onglets, isNot(contains(OngletEffectif.dossierPension)));
+          expect(onglets, isNot(contains(OngletEffectif.decorations)));
+        }
+      }
+    });
+
+    // Tout le reste leur est commun : les deux bureaux posent les mêmes
+    // questions — présent, absent, en permission, aux locaux —, et seul
+    // change à qui.
+    test('pour le reste, les deux bureaux se suivent', () {
+      for (final avecClasse in [true, false]) {
+        final rh = ongletsDuBureau(Bureau.personnel, avecClasse: avecClasse)
+            .where(
+              (o) =>
+                  o != OngletEffectif.dossierPension &&
+                  o != OngletEffectif.decorations,
+            )
+            .toList();
+        expect(rh, ongletsDuBureau(Bureau.scolarite, avecClasse: avecClasse));
+      }
     });
 
     // Elle est le chemin vers la fiche de chacun : la retirer à un bureau

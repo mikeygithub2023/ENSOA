@@ -48,7 +48,12 @@ List<OngletEffectif> ongletsDuBureau(
       OngletEffectif.effectif,
       if (avecClasse) ...[OngletEffectif.resultats, OngletEffectif.controles],
     ],
-    // Les mêmes questions aux deux effectifs : seul change qui y répond.
+    // Les mêmes questions aux deux effectifs — présent, absent, en
+    // permission, aux locaux —, à deux près : le dossier de pension et les
+    // décorations ne regardent que le personnel. Un élève ne part pas à la
+    // retraite depuis l'école, et on ne décore pas une promotion en cours
+    // d'instruction ; ces deux onglets n'auraient rien à montrer à la
+    // scolarité qu'une liste vide.
     Bureau.scolarite || Bureau.personnel => [
       OngletEffectif.priseArmes,
       OngletEffectif.effectif,
@@ -57,11 +62,13 @@ List<OngletEffectif> ongletsDuBureau(
       OngletEffectif.permissions,
       OngletEffectif.absences,
       OngletEffectif.locauxDisciplinaires,
-      // Les deux dernières rubriques ne sont pas des faits du jour mais
-      // l'état d'un dossier : elles ferment la barre, après ce qui se
-      // relève au quotidien.
-      OngletEffectif.dossierPension,
-      OngletEffectif.decorations,
+      // Ces deux rubriques ne sont pas des faits du jour mais l'état d'un
+      // dossier : elles ferment la barre, après ce qui se relève au
+      // quotidien.
+      if (bureau == Bureau.personnel) ...[
+        OngletEffectif.dossierPension,
+        OngletEffectif.decorations,
+      ],
     ],
   };
 }

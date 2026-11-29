@@ -15,10 +15,13 @@ import '../../models/division.dart';
 ///  - **Ressources humaines** tient le personnel de l'école, et lui seul : la
 ///    Division de Commandement et Logistique n'instruit personne.
 ///
-/// Les deux derniers montrent le même écran et les mêmes onglets ; seul
-/// l'effectif change, et c'est tout ce qui les sépare. On ne mêle plus le
-/// cadre de l'école à ses élèves sous un même filtre : ni les mêmes
-/// questions, ni les mêmes personnes, ni les mêmes réponses.
+/// Les deux derniers montrent le même écran et posent les mêmes questions —
+/// présent, absent, en permission, aux locaux —, à deux onglets près : le
+/// dossier de pension et les décorations ne regardent que le personnel. Un
+/// élève ne part pas à la retraite depuis l'école, et on ne décore pas une
+/// promotion en cours d'instruction. On ne mêle plus le cadre de l'école à
+/// ses élèves sous un même filtre : ni les mêmes personnes, ni tout à fait
+/// les mêmes réponses.
 ///
 /// La liste nominative et la fiche de chacun appartiennent aux trois : c'est
 /// le même écran, avec autour le jeu d'onglets du bureau où l'on se trouve.
@@ -60,7 +63,7 @@ enum Bureau {
     Bureau.scolarite =>
       "La situation des élèves et des stagiaires retenus : prise d'armes, "
           "statistiques, consultations, permissions, absences, locaux "
-          "disciplinaires, dossier de pension, décorations.",
+          "disciplinaires.",
     Bureau.personnel =>
       "La situation du personnel de l'école : prise d'armes, consultations, "
           "permissions, absences, locaux disciplinaires, dossier de pension, "
