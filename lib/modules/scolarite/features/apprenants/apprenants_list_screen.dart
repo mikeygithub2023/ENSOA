@@ -1102,10 +1102,13 @@ extension _ListeApprenants on _ApprenantsListScreenState {
     Set<String>? classesRetenues,
   ) {
     return apprenants.where((a) {
-      // Le bureau Instruction écarte la DCL de ses divisions ; sous
-      // « Toutes », il écarte aussi son personnel de la liste.
-      if (widget.bureau != Bureau.ressourcesHumaines &&
-          a.type == ApprenantType.personnel) {
+      // Chacun son effectif, y compris sous « Toutes » : les ressources
+      // humaines ne tiennent que le personnel de l'école, l'instruction et la
+      // scolarité ne tiennent que ceux qui s'y forment.
+      final estDuPersonnel = a.type == ApprenantType.personnel;
+      if (widget.bureau == Bureau.personnel
+          ? !estDuPersonnel
+          : estDuPersonnel) {
         return false;
       }
       if (_divisionFilter != null && a.divisionId != _divisionFilter) {

@@ -514,12 +514,99 @@ Au passage, deux détails de la même famille :
   d'ouverture propose alors le titre **« Chef du bureau RH »**, et dit à
   l'administrateur ce que ce compte verra.
 
+### La fiche montre enfin l'état nominatif
+
+- Un lieutenant-colonel ouvrait sa fiche et n'y lisait que son type et son
+  grade : la carte « Carrière » tenait deux lignes, et le reste de la page
+  était vide. Pourtant **tout était déjà là** — la base porte les colonnes de
+  l'état nominatif depuis la migration `20261119010000`, le modèle Dart les
+  lit, et l'import les remplit. Seule la fiche ne les affichait pas.
+- Quatre cartes neuves, et trois rubriques ajoutées aux anciennes :
+  **Affectation** (unité, position statutaire, service, emploi tenu),
+  **Carrière militaire** (numéro mécanographique, début de service,
+  nomination au grade, départ à la retraite), **Formation militaire**
+  (diplôme, date d'obtention, domaine de spécialité) et **Solde et régie**
+  (matricule solde, régie DORH, régie solde). « Carrière » dit désormais la
+  catégorie et le code grade, « Formation civile » le diplôme civil, et
+  « Observations » ne paraît que lorsque la colonne OBS porte quelque chose.
+- **Ces rubriques ne s'imposent pas à tout le monde.** `aUnEtatNominatif` les
+  ouvre au personnel de l'école — chez qui un champ vide est une information,
+  puisqu'il dit ce que la DORH n'a pas transmis — et à toute fiche dont une
+  seule rubrique est renseignée. La fiche d'un élève fraîchement incorporé ne
+  s'alourdit donc pas de quinze lignes de tirets.
+- **L'âge se recalcule, il ne se range pas.** La colonne AGE du classeur n'est
+  pas reprise en base : `ageEnAnnees` la recalcule à l'ouverture, sans quoi un
+  âge lu en mai serait encore affiché en novembre. Il se lit à côté de la date
+  de naissance.
+- Les colonnes N° et DUREE EN UNITE restent de côté : la première numérote le
+  classeur, la seconde se déduirait d'une date d'arrivée à l'école que l'état
+  ne porte pas.
+
+### Le poste « Division de Commandement et Logistique »
+
+- L'école voulait ce poste dans la liste « Ouvrir un compte ». Il y est — et
+  il **ne crée aucun droit nouveau** : il pose exactement les rôles d'un
+  commandant de division, `chef_division` et rien côté soutien technique. Les
+  soixante-dix-neuf règles d'accès qui nomment ce rôle valent pour lui sans
+  être réécrites, et **la fonction serveur n'a pas à être redéployée** : elle
+  reçoit `chef_division`, le seul nom qu'elle connaisse (`Poste.nomServeur`).
+- Deux postes partagent donc le couple (chef de division, aucun rôle
+  logistique). **C'est la division qui les sépare, pas les droits** :
+  `posteDepuisRoles` prend un indice `divisionInstruit`, et traite ce cas
+  avant sa boucle plutôt que de s'en remettre à l'ordre de la table — un jour
+  quelqu'un la réordonnera.
+- **Le doute rend le poste ordinaire.** Tant que la liste des divisions n'est
+  pas lue, ou si le compte n'est rattaché à aucune, c'est « Commandant de
+  division » qui paraît. Mieux vaut un libellé banal qu'un poste inventé.
+- À l'ouverture du compte, **la division ne se choisit pas** : il n'y en a
+  qu'une, `divisionDeCommandement` la retrouve par son code, et elle
+  s'affiche sans pouvoir être changée. Si elle manque en base, le compte n'est
+  pas ouvert — un commandant de division sans division ne voit rien. À la
+  modification, seul celui des deux postes qui correspond à la division du
+  compte est proposé : cette fenêtre ne déplace pas un compte d'une division
+  à l'autre.
+- Les comptes se rangent désormais sous leur propre cellule, « Division de
+  Commandement et Logistique ».
+
+### Scolarité d'un côté, Ressources humaines de l'autre
+
+- L'ancienne entrée « Ressources humaines » tenait tout l'effectif de l'école
+  sous un même filtre : trois divisions qui instruisent, et la Division de
+  Commandement et Logistique qui n'instruit personne. Il fallait chaque fois
+  se rappeler laquelle était laquelle. **Ce sont deux métiers ; ils ont
+  maintenant deux entrées.**
+  - **Scolarité** (`/scolarite`) — les élèves et les stagiaires, les trois
+    divisions qui forment.
+  - **Ressources humaines** (`/ressources-humaines`) — le personnel de
+    l'école, et lui seul.
+- Le bureau passe donc de deux à trois : `Bureau.instruction`,
+  `Bureau.scolarite`, `Bureau.personnel`. Les deux derniers **montrent le même
+  écran et les mêmes onglets** — prise d'armes, effectif, consultations,
+  permissions, absences, locaux disciplinaires, dossier de pension,
+  décorations. Seul l'effectif change, et `divisionsDuBureau` le dit en une
+  ligne : la DCL est tout ce que les RH proposent, et la seule que les deux
+  autres écartent.
+- Le filtre n'est plus la seule barrière : **sous « Toutes » aussi**, chaque
+  bureau ne retient que son monde. Les ressources humaines ne montrent que du
+  personnel, la scolarité que ceux qui se forment.
+- La colonne de gauche suit la même règle, dans les deux sens. Celui qui
+  commande la DCL perd l'instruction **et** la scolarité ; celui qui commande
+  une division qui instruit perd les ressources humaines — le personnel de
+  l'école n'est pas le sien, et la RLS le lui refuserait. **Le doute ne
+  retranche toujours rien** : tant qu'on ne sait pas, la colonne reste
+  entière.
+- Les sections de menu passent de quatre à cinq (`SectionNav.scolarite` et
+  `SectionNav.personnel`). Elles ne s'écrivent nulle part dans la barre —
+  elles restent la vérité de rangement, vérifiée par les tests plutôt qu'à
+  l'œil.
+
 ### État à la fin de la journée
 
 - `flutter analyze` : aucun avertissement
-- **283 tests** passent, dont `test/import_photos_test.dart`,
-  `test/pension_decorations_test.dart` et `test/cloisonnement_rh_test.dart`,
-  nés de la journée
+- **341 tests** passent, dont `test/fiche_etat_nominatif_test.dart` et
+  `test/poste_dcl_test.dart`
+- **283 tests** passaient auparavant, dont `test/import_photos_test.dart`,
+  `test/pension_decorations_test.dart` et `test/cloisonnement_rh_test.dart`
 - **232 tests** passaient la veille, dont
   `test/locaux_disciplinaires_test.dart` et
   `test/personnel_absences_permissions_test.dart`

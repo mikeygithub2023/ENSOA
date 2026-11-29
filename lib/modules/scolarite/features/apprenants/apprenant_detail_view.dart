@@ -53,6 +53,19 @@ String _libelleSexe(String? valeur) => switch (valeur) {
   _ => '—',
 };
 
+/// Une date telle qu'on la lit sur une fiche, ou un tiret.
+String _dateCourte(DateTime? date) =>
+    date == null ? '—' : DateFormat('dd/MM/yyyy').format(date);
+
+/// La date de naissance, suivie de l'âge que l'état nominatif porte en
+/// colonne AGE. L'âge est recalculé ici même : il n'est pas rangé en base.
+String _naissanceEtAge(DateTime? naissance) {
+  if (naissance == null) return '—';
+  final jour = DateFormat('dd/MM/yyyy').format(naissance);
+  final ans = ageEnAnnees(naissance);
+  return ans == null ? jour : '$jour ($ans ans)';
+}
+
 /// Regroupe les chiffres d'un numéro par paires ("0908070405" ->
 /// "09 08 07 04 05") pour l'affichage. Les caractères non numériques
 /// (espaces déjà présents, "RAS", etc.) sont laissés tels quels.
@@ -377,6 +390,20 @@ class ApprenantDetailView extends ConsumerWidget {
                             label: 'Grade',
                             value: apprenant.grade ?? '—',
                           ),
+                          // L'état nominatif de la DORH. Il ne paraît que
+                          // sur les fiches qui en relèvent : une fiche
+                          // d'élève n'a pas à montrer quinze tirets.
+                          if (apprenant.aUnEtatNominatif) ...[
+                            _InfoRow(
+                              label: 'Catégorie',
+                              value:
+                                  libelleCategorie(apprenant.categorie) ?? '—',
+                            ),
+                            _InfoRow(
+                              label: 'Code grade DORH',
+                              value: apprenant.codeGrade?.toString() ?? '—',
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -411,11 +438,9 @@ class ApprenantDetailView extends ConsumerWidget {
                                     ),
                                     _InfoRow(
                                       label: 'Né(e) le',
-                                      value: apprenant.dateNaissance == null
-                                          ? '—'
-                                          : DateFormat(
-                                              'dd/MM/yyyy',
-                                            ).format(apprenant.dateNaissance!),
+                                      value: _naissanceEtAge(
+                                        apprenant.dateNaissance,
+                                      ),
                                     ),
                                     _InfoRow(
                                       label: 'Lieu de naissance',
@@ -438,6 +463,79 @@ class ApprenantDetailView extends ConsumerWidget {
               ],
             ),
           ),
+          // Ce que la DORH tient d'un militaire : où il sert, et depuis
+          // quand. Absent des fiches qui n'en relèvent pas.
+          if (apprenant.aUnEtatNominatif) ...[
+            const SizedBox(height: 20),
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SectionHeader(title: 'Affectation'),
+                            const SizedBox(height: 16),
+                            _InfoRow(
+                              label: 'Unité d\'appartenance',
+                              value: apprenant.unite ?? '—',
+                            ),
+                            _InfoRow(
+                              label: 'Position statutaire',
+                              value: apprenant.positionStatutaire ?? '—',
+                            ),
+                            _InfoRow(
+                              label: 'Service d\'affectation',
+                              value: apprenant.serviceAffectation ?? '—',
+                            ),
+                            _InfoRow(
+                              label: 'Emploi tenu',
+                              value: apprenant.emploiTenu ?? '—',
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 20),
+                  Expanded(
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SectionHeader(title: 'Carrière militaire'),
+                            const SizedBox(height: 16),
+                            _InfoRow(
+                              label: 'N° mécanographique',
+                              value: apprenant.numeroMecano ?? '—',
+                            ),
+                            _InfoRow(
+                              label: 'Début de service',
+                              value: _dateCourte(apprenant.dateDebutService),
+                            ),
+                            _InfoRow(
+                              label: 'Nomination au grade',
+                              value: _dateCourte(apprenant.dateNomination),
+                            ),
+                            _InfoRow(
+                              label: 'Départ à la retraite',
+                              value: _dateCourte(apprenant.dateRetraite),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
           IntrinsicHeight(
             child: Row(
@@ -517,6 +615,73 @@ class ApprenantDetailView extends ConsumerWidget {
               ],
             ),
           ),
+          // Le brevet militaire et la régie qui paie : deux rubriques de
+          // l'état nominatif que la fiche d'école ne connaissait pas.
+          if (apprenant.aUnEtatNominatif) ...[
+            const SizedBox(height: 20),
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SectionHeader(title: 'Formation militaire'),
+                            const SizedBox(height: 16),
+                            _InfoRow(
+                              label: 'Diplôme militaire',
+                              value: apprenant.diplomeMilitaire ?? '—',
+                            ),
+                            _InfoRow(
+                              label: 'Obtenu le',
+                              value: _dateCourte(
+                                apprenant.diplomeMilitaireObtenuLe,
+                              ),
+                            ),
+                            _InfoRow(
+                              label: 'Domaine de spécialité',
+                              value: apprenant.domaine ?? '—',
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 20),
+                  Expanded(
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SectionHeader(title: 'Solde et régie'),
+                            const SizedBox(height: 16),
+                            _InfoRow(
+                              label: 'Matricule solde',
+                              value: apprenant.matriculeSolde ?? '—',
+                            ),
+                            _InfoRow(
+                              label: 'Régie DORH',
+                              value: apprenant.regieDorh ?? '—',
+                            ),
+                            _InfoRow(
+                              label: 'Régie solde',
+                              value: apprenant.regieSolde ?? '—',
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
           Card(
             child: Padding(
@@ -551,6 +716,11 @@ class ApprenantDetailView extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: 12),
+                  if (apprenant.aUnEtatNominatif)
+                    _InfoRow(
+                      label: 'Diplôme civil',
+                      value: apprenant.diplomeCivil ?? '—',
+                    ),
                   _InfoRow(
                     label: 'Qualification',
                     value: apprenant.qualification ?? '—',
@@ -563,6 +733,24 @@ class ApprenantDetailView extends ConsumerWidget {
               ),
             ),
           ),
+          // La colonne OBS de l'état nominatif. Elle est vide neuf fois sur
+          // dix : une carte qui ne dirait rien ne mérite pas sa place.
+          if ((apprenant.observations ?? '').trim().isNotEmpty) ...[
+            const SizedBox(height: 20),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SectionHeader(title: 'Observations'),
+                    const SizedBox(height: 16),
+                    Text(apprenant.observations!.trim()),
+                  ],
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
           if (classe != null) ...[
             const SectionHeader(title: 'Statistiques personnelles'),

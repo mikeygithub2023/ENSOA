@@ -79,6 +79,26 @@ class _NouveauCompteDialogState extends ConsumerState<NouveauCompteDialog> {
 
   Future<void> _valider() async {
     if (!validerFormulaire(context, _formKey) || _poste == null) return;
+
+    // Le poste de la DCL ne demande pas quelle division commander : il n'y en
+    // a qu'une. On la retrouve ici plutôt que de la faire choisir, et sans
+    // elle on n'ouvre rien — un commandant de division sans division ne voit
+    // rien du tout, la RLS le bornant à la sienne.
+    var division = _divisionId;
+    if (_poste == Poste.divisionCommandementLogistique) {
+      division = divisionDeCommandement(
+        ref.read(divisionsProvider).value,
+      )?.id;
+      if (division == null) {
+        setState(
+          () => _erreur =
+              'Division de Commandement et Logistique introuvable : le '
+              "compte n'a pas été ouvert.",
+        );
+        return;
+      }
+    }
+
     setState(() {
       _enCours = true;
       _erreur = null;
@@ -96,7 +116,7 @@ class _NouveauCompteDialogState extends ConsumerState<NouveauCompteDialog> {
             profilPersonnaliseId: _profilPersonnaliseId,
             motDePasse: _motDePasse.text,
             titre: _titre.text.trim().isEmpty ? null : _titre.text.trim(),
-            divisionId: _divisionId,
+            divisionId: division,
             promotionId: _promotionId,
           );
       ref.invalidate(comptesProvider);
@@ -301,6 +321,43 @@ class _NouveauCompteDialogState extends ConsumerState<NouveauCompteDialog> {
                           ? 'Ce poste commande une division : choisissez-la'
                           : null,
                     ),
+                  ),
+                ] else if (_poste ==
+                    Poste.divisionCommandementLogistique) ...[
+                  // Celui-là ne choisit pas sa division : son poste la nomme.
+                  // On la montre quand même — l'administrateur doit voir où
+                  // il envoie le compte, même sans pouvoir s'y tromper.
+                  const SizedBox(height: 16),
+                  divisions.when(
+                    loading: () => const LinearProgressIndicator(),
+                    error: (e, _) => Text(
+                      'Divisions illisibles : ${messageErreur(e)}',
+                      style: const TextStyle(
+                        color: AppColors.danger,
+                        fontSize: 12,
+                      ),
+                    ),
+                    data: (liste) {
+                      final dcl = divisionDeCommandement(liste);
+                      return InputDecorator(
+                        decoration: InputDecoration(
+                          labelText: 'Division commandée',
+                          helperText: dcl == null
+                              ? "Cette division n'existe pas en base : le "
+                                    'compte ne pourra pas être ouvert.'
+                              : "Elle n'instruit personne : il ne verra que "
+                                    "le personnel de l'école, et seules les "
+                                    'ressources humaines lui seront ouvertes.',
+                          helperMaxLines: 3,
+                        ),
+                        child: Text(
+                          dcl?.nom ?? 'Introuvable',
+                          style: TextStyle(
+                            color: dcl == null ? AppColors.danger : null,
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ],
                 const SizedBox(height: 16),

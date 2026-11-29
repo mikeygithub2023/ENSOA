@@ -78,17 +78,22 @@ void main() {
       expect(chemins, contains('/scolarite/apprenants'));
       expect(chemins, contains('/scolarite/cours'));
       expect(chemins, contains('/scolarite/matieres'));
-      expect(chemins, contains('/ressources-humaines'));
+      expect(chemins, contains('/scolarite'));
+
+      // Le personnel de l'école n'est pas le sien : la RLS le lui refuserait,
+      // et l'entrée ne lui ouvrirait qu'une liste vide.
+      expect(chemins, isNot(contains('/ressources-humaines')));
     });
 
     test('celui de la DCL ne garde que les ressources humaines', () {
       final profil = _commandant('d-dcl');
       final chemins = _chemins(profil, instruit: false);
 
-      // Les trois écrans que sa division ne peut pas remplir.
+      // Les écrans que sa division ne peut pas remplir.
       expect(chemins, isNot(contains('/scolarite/apprenants')));
       expect(chemins, isNot(contains('/scolarite/cours')));
       expect(chemins, isNot(contains('/scolarite/matieres')));
+      expect(chemins, isNot(contains('/scolarite')));
 
       // Son bureau, et ce que tout compte garde.
       expect(chemins, contains('/ressources-humaines'));
@@ -99,14 +104,20 @@ void main() {
         elementsPour(profil, divisionInstruit: false),
       );
       expect(sections, isNot(contains(SectionNav.instruction)));
-      expect(sections, contains(SectionNav.ressourcesHumaines));
+      expect(sections, isNot(contains(SectionNav.scolarite)));
+      expect(sections, contains(SectionNav.personnel));
     });
 
     // Le doute ne retranche rien : c'est le serveur qui refuse, pas le menu.
     test('tant qu’on ne sait pas, rien n’est retiré', () {
       expect(
         _chemins(_commandant('d-dcl')),
-        containsAll(['/scolarite/apprenants', '/scolarite/cours']),
+        containsAll([
+          '/scolarite/apprenants',
+          '/scolarite/cours',
+          '/scolarite',
+          '/ressources-humaines',
+        ]),
       );
     });
   });
@@ -117,6 +128,7 @@ void main() {
   test("l'administrateur rattaché à la DCL ne perd rien", () {
     final chemins = _chemins(_administrateur, instruit: false);
     expect(chemins, contains('/instruction'));
+    expect(chemins, contains('/scolarite'));
     expect(chemins, contains('/ressources-humaines'));
     expect(chemins, contains('/administration'));
     expect(

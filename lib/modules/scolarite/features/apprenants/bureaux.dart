@@ -1,40 +1,55 @@
 import '../../models/classe.dart';
 import '../../models/division.dart';
 
-/// Les deux bureaux qui se partagent la scolarité.
+/// Les trois bureaux qui se partagent l'effectif de l'école.
 ///
-/// L'école ne tient pas « la scolarité » d'un seul tenant : deux bureaux s'y
-/// partagent le travail, et jusqu'ici l'application les mêlait dans un seul
-/// écran à sept onglets. Chacun n'y avait affaire qu'à trois ou quatre.
+/// L'école ne tient pas « la scolarité » d'un seul tenant, et elle ne tient
+/// pas non plus ses élèves et son personnel dans le même mouvement. Trois
+/// bureaux s'y partagent le travail :
 ///
 ///  - **Instruction** tient la notation : les modules, le contrôle continu,
 ///    les examens, et les résultats qui s'en déduisent.
-///  - **Ressources humaines** tient la personne : qui est au rang, qui est en
-///    permission, qui est absent, qui est à l'infirmerie, et ce que l'effectif
-///    donne à lire — sans les notes, qui ne les regardent pas.
+///  - **Scolarité** tient la personne de l'élève et du stagiaire : qui est au
+///    rang, qui est en permission, qui est absent, qui est à l'infirmerie —
+///    sans les notes, qui ne la regardent pas.
+///  - **Ressources humaines** tient le personnel de l'école, et lui seul : la
+///    Division de Commandement et Logistique n'instruit personne.
 ///
-/// La liste nominative et la fiche de chacun appartiennent aux deux : c'est le
-/// même écran, le même effectif, avec autour le jeu d'onglets du bureau où
-/// l'on se trouve. Rien n'est retiré à personne par ce découpage ; il ne fait
-/// que cesser de montrer à chacun le travail de l'autre.
+/// Les deux derniers montrent le même écran et les mêmes onglets ; seul
+/// l'effectif change, et c'est tout ce qui les sépare. On ne mêle plus le
+/// cadre de l'école à ses élèves sous un même filtre : ni les mêmes
+/// questions, ni les mêmes personnes, ni les mêmes réponses.
+///
+/// La liste nominative et la fiche de chacun appartiennent aux trois : c'est
+/// le même écran, avec autour le jeu d'onglets du bureau où l'on se trouve.
 enum Bureau {
   instruction,
-  ressourcesHumaines;
+  scolarite,
+  personnel;
+
+  /// Ce bureau montre-t-il la situation des gens plutôt que leur notation ?
+  ///
+  /// La scolarité et les ressources humaines posent les mêmes questions —
+  /// présent, absent, en permission, aux locaux — à deux effectifs
+  /// différents. L'instruction, elle, note.
+  bool get tientLaSituation => this != Bureau.instruction;
 
   /// Le titre de l'écran, et le nom du bureau dans la barre de navigation.
   String get libelle => switch (this) {
     Bureau.instruction => 'Instruction',
-    Bureau.ressourcesHumaines => 'Ressources humaines',
+    Bureau.scolarite => 'Scolarité',
+    Bureau.personnel => 'Ressources humaines',
   };
 
   /// Le titre de l'écran de l'effectif sous ce bureau.
   ///
   /// L'instruction garde « Élèves & Stagiaires » : son entrée de menu porte
   /// déjà ce nom, et sous la rubrique de l'administrateur c'est l'intitulé de
-  /// l'onglet. Les RH n'ont qu'un écran, qui porte donc le nom du bureau.
+  /// l'onglet. Les deux autres n'ont qu'un écran, qui porte le nom du bureau.
   String get titreEffectif => switch (this) {
     Bureau.instruction => 'Élèves & Stagiaires',
-    Bureau.ressourcesHumaines => 'Ressources humaines',
+    Bureau.scolarite => 'Scolarité',
+    Bureau.personnel => 'Ressources humaines',
   };
 
   /// Ce que l'écran annonce sous son titre : de quoi ce bureau répond.
@@ -42,24 +57,30 @@ enum Bureau {
     Bureau.instruction =>
       "Les modules, le contrôle continu, les examens et les résultats de "
           "l'effectif retenu.",
-    Bureau.ressourcesHumaines =>
-      "La situation de l'effectif retenu : prise d'armes, statistiques, "
-          "consultations, permissions, absences, locaux disciplinaires, "
-          "dossier de pension, décorations.",
+    Bureau.scolarite =>
+      "La situation des élèves et des stagiaires retenus : prise d'armes, "
+          "statistiques, consultations, permissions, absences, locaux "
+          "disciplinaires, dossier de pension, décorations.",
+    Bureau.personnel =>
+      "La situation du personnel de l'école : prise d'armes, consultations, "
+          "permissions, absences, locaux disciplinaires, dossier de pension, "
+          "décorations.",
   };
 }
 
 /// Les divisions que ce bureau propose dans son filtre.
 ///
 /// La Division de Commandement et Logistique n'instruit personne : elle n'a
-/// ni promotion, ni phase, ni note, et regroupe le personnel de l'école.
-/// L'instruction ne la propose donc pas — un bureau qui note des élèves n'a
-/// rien à y chercher. Les ressources humaines, elles, la tiennent comme les
-/// trois autres : la prise d'armes du matin compte toute l'école.
-List<Division> divisionsDuBureau(List<Division> divisions, Bureau bureau) {
-  if (bureau == Bureau.ressourcesHumaines) return divisions;
-  return divisions.where((d) => !d.tientDuPersonnel).toList();
-}
+/// ni promotion, ni phase, ni note, et regroupe le personnel de l'école. Elle
+/// est donc tout ce que les ressources humaines proposent, et la seule que
+/// les deux autres écartent — un bureau qui suit des élèves n'a rien à y
+/// chercher, et le bureau du personnel n'a rien à chercher ailleurs.
+List<Division> divisionsDuBureau(List<Division> divisions, Bureau bureau) =>
+    switch (bureau) {
+      Bureau.instruction ||
+      Bureau.scolarite => divisions.where((d) => !d.tientDuPersonnel).toList(),
+      Bureau.personnel => divisions.where((d) => d.tientDuPersonnel).toList(),
+    };
 
 /// Cette portée permet-elle d'ouvrir une fiche — à la main ou par import ?
 ///

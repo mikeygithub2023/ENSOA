@@ -245,6 +245,10 @@ class _AppShellState extends ConsumerState<AppShell>
         final poste = posteDepuisRoles(
           profil.roleScolarite,
           profil.roleLogistique,
+          divisionInstruit: divisionInstruit(
+            profil.divisionId,
+            ref.watch(divisionsProvider).value,
+          ),
         );
 
         return VerrouInactivite(

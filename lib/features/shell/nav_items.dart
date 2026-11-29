@@ -7,21 +7,29 @@ import '../../models/profil.dart';
 /// faire : un armurier ne voit pas « Instruction », un instructeur ne voit pas
 /// « Soutien technique », et l'administrateur voit tout.
 ///
-/// La scolarité n'en fait plus une mais deux, parce que ce sont deux bureaux
-/// distincts à l'école :
+/// La scolarité n'en fait plus une mais trois, parce que ce sont trois
+/// bureaux distincts à l'école :
 ///
 ///  - **Instruction** tient la notation — les cours, les matières, les
 ///    modules, les contrôles, les examens, les bulletins ;
-///  - **Ressources humaines** tient la personne — la situation de prise
-///    d'armes, l'effectif, les consultations, les permissions, les absences.
+///  - **Scolarité** tient la personne de l'élève et du stagiaire — la
+///    situation de prise d'armes, l'effectif, les consultations, les
+///    permissions, les absences ;
+///  - **Ressources humaines** tient le personnel de l'école, et lui seul.
+///
+/// Les deux derniers montrent le même écran : seul l'effectif change. On a
+/// longtemps tenu les élèves et le cadre sous un même filtre, et il fallait
+/// chaque fois se rappeler laquelle des quatre divisions n'instruisait
+/// personne. Ce sont deux métiers, ils ont maintenant deux entrées.
 ///
 /// Le service **Santé** sort du même mouvement : ses quatre écrans étaient
 /// rangés sous « Scolarité » faute de section à eux, alors qu'ils ne relèvent
-/// ni de l'instruction ni des ressources humaines. L'onglet « Consultations
-/// médicales » des RH reste la lecture de ce que le service y a saisi.
+/// d'aucun des trois. L'onglet « Consultations médicales » reste la lecture
+/// de ce que le service y a saisi.
 enum SectionNav {
   instruction,
-  ressourcesHumaines,
+  scolarite,
+  personnel,
   sante,
   soutienTechnique,
   commun,
@@ -30,7 +38,8 @@ enum SectionNav {
 extension SectionNavLibelle on SectionNav {
   String get libelle => switch (this) {
     SectionNav.instruction => 'Instruction',
-    SectionNav.ressourcesHumaines => 'Ressources humaines',
+    SectionNav.scolarite => 'Scolarité',
+    SectionNav.personnel => 'Ressources humaines',
     SectionNav.sante => 'Santé',
     SectionNav.soutienTechnique => 'Soutien technique',
     SectionNav.commun => 'Général',
@@ -148,7 +157,7 @@ const elementsNav = <ElementNav>[
     masqueeSi: {Permission.administrerPlateforme},
   ),
 
-  // --- Ressources humaines ---
+  // --- Scolarité ---
 
   // Une seule entrée, parce que le bureau tient un seul écran : l'effectif
   // choisi en haut, et au-dessous ce qui le concerne — prise d'armes,
@@ -156,10 +165,24 @@ const elementsNav = <ElementNav>[
   // pour l'administrateur : c'est déjà une rubrique à onglets, il n'y a rien à
   // regrouper.
   ElementNav(
+    chemin: '/scolarite',
+    libelle: 'Scolarité',
+    icone: Icons.school_outlined,
+    section: SectionNav.scolarite,
+    permissions: {Permission.consulterApprenants},
+  ),
+
+  // --- Ressources humaines ---
+
+  // Le même écran, le même jeu d'onglets, mais le personnel de l'école au
+  // lieu de ses élèves — la Division de Commandement et Logistique, qui
+  // n'instruit personne. Elle ne paraît plus dans le filtre de la scolarité :
+  // ce sont deux métiers, et on ne les tient plus sous le même entonnoir.
+  ElementNav(
     chemin: '/ressources-humaines',
     libelle: 'Ressources humaines',
     icone: Icons.badge_rounded,
-    section: SectionNav.ressourcesHumaines,
+    section: SectionNav.personnel,
     permissions: {Permission.consulterApprenants},
   ),
 
@@ -302,12 +325,15 @@ const elementsNav = <ElementNav>[
 /// Les entrées visibles pour ce profil, dans l'ordre de déclaration.
 ///
 /// [divisionInstruit] dit si la division où le compte est rattaché instruit
-/// des élèves. Quand elle n'en instruit pas — c'est le cas de la Division de
-/// Commandement et Logistique, qui tient le personnel de l'école —, la
-/// section Instruction ne paraît pas : `divisionsDuBureau` écarte déjà cette
-/// division du bureau Instruction, et les trois entrées n'ouvraient donc que
-/// des écrans vides. Celui qui en répond ne tient que les ressources
-/// humaines, et c'est tout ce que sa colonne doit lui offrir.
+/// des élèves, et la colonne s'en déduit — chacun n'ouvre que des écrans qui
+/// ont quelque chose à lui montrer.
+///
+/// Celui qui commande la Division de Commandement et Logistique ne tient que
+/// du personnel : ni l'instruction, ni la scolarité ne lui ouvriraient autre
+/// chose que des listes vides, `divisionsDuBureau` écartant déjà sa division
+/// de leurs filtres. Celui qui commande une division qui instruit est dans le
+/// cas inverse : le personnel de l'école n'est pas le sien, et la RLS le lui
+/// refuserait de toute façon.
 ///
 /// Laissé nul — la liste des divisions se charge, ou le compte n'est
 /// rattaché à aucune —, rien n'est retiré. Ce n'est de toute façon pas la
@@ -322,9 +348,19 @@ List<ElementNav> elementsPour(Profil profil, {bool? divisionInstruit}) {
   final borneASaDivision =
       !profil.peut(Permission.administrerScolarite) &&
       !profil.peut(Permission.administrerPlateforme);
+  if (!borneASaDivision) return ouvertes;
 
-  if (divisionInstruit != false || !borneASaDivision) return ouvertes;
-  return ouvertes.where((e) => e.section != SectionNav.instruction).toList();
+  return switch (divisionInstruit) {
+    false => ouvertes
+        .where(
+          (e) =>
+              e.section != SectionNav.instruction &&
+              e.section != SectionNav.scolarite,
+        )
+        .toList(),
+    true => ouvertes.where((e) => e.section != SectionNav.personnel).toList(),
+    null => ouvertes,
+  };
 }
 
 /// Les sections qu'un profil voit, dans l'ordre où ses entrées se présentent.

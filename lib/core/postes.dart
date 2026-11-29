@@ -20,6 +20,16 @@ enum Poste {
   // Le nom technique reste `chefDivision` : il voyage jusqu'à la base, où
   // soixante-dix-neuf règles d'accès le nomment. Seul son libellé change.
   chefDivision,
+
+  /// Celui qui commande la Division de Commandement et Logistique.
+  ///
+  /// Il porte les mêmes rôles qu'un commandant de division, et c'est voulu :
+  /// la base ne connaît qu'un `chef_division`, et les soixante-dix-neuf
+  /// règles d'accès qui le nomment valent pour lui sans être réécrites. Ce
+  /// qui le distingue n'est pas un droit, c'est sa division — elle n'instruit
+  /// personne, elle tient le personnel de l'école. Il est, de fait, le chef
+  /// du bureau des ressources humaines.
+  divisionCommandementLogistique,
   commandantPromotion,
   commandantBrigade,
   infirmerie,
@@ -42,6 +52,9 @@ enum Poste {
 const rolesDuPoste = <Poste, (RoleScolarite?, RoleLogistique?)>{
   Poste.administrateur: (RoleScolarite.admin, RoleLogistique.administrateur),
   Poste.chefDivision: (RoleScolarite.chefDivision, null),
+  // Le même couple que ci-dessus, et c'est le seul de la table à être
+  // partagé : voir `posteDepuisRoles`, qui dit comment on les sépare.
+  Poste.divisionCommandementLogistique: (RoleScolarite.chefDivision, null),
   Poste.commandantPromotion: (RoleScolarite.commandantPromotion, null),
   Poste.commandantBrigade: (RoleScolarite.commandantBrigade, null),
   Poste.infirmerie: (RoleScolarite.medecin, RoleLogistique.sante),
@@ -59,6 +72,8 @@ extension PosteLibelle on Poste {
   String get libelle => switch (this) {
     Poste.administrateur => 'Administrateur',
     Poste.chefDivision => 'Commandant de division',
+    Poste.divisionCommandementLogistique =>
+      'Division de Commandement et Logistique',
     Poste.commandantPromotion => 'Commandant de promotion',
     Poste.commandantBrigade => 'Commandant de brigade',
     Poste.infirmerie => 'Service de santé',
@@ -72,6 +87,17 @@ extension PosteLibelle on Poste {
     Poste.profilPersonnalise => 'Profil personnalisé',
   };
 
+  /// Le nom sous lequel la fonction de création connaît ce poste.
+  ///
+  /// Le serveur ne pose que des rôles, et deux postes posent les mêmes : il
+  /// n'a donc pas à les distinguer, et sa table n'a pas à être réécrite ni
+  /// redéployée. La différence vit dans la division rattachée au compte, que
+  /// le serveur enregistre telle qu'on la lui donne.
+  String get nomServeur => switch (this) {
+    Poste.divisionCommandementLogistique => 'chef_division',
+    _ => _enSerpent(name),
+  };
+
   RoleScolarite? get roleScolarite => rolesDuPoste[this]!.$1;
   RoleLogistique? get roleLogistique => rolesDuPoste[this]!.$2;
 
@@ -81,12 +107,36 @@ extension PosteLibelle on Poste {
 
 /// Retrouve le poste d'un profil à partir de ses deux rôles. Sert à afficher
 /// « Infirmerie » plutôt que « Médecin + Service Santé ».
-Poste? posteDepuisRoles(RoleScolarite? scolarite, RoleLogistique? logistique) {
+/// [divisionInstruit] dit si la division du compte instruit des élèves —
+/// `divisionInstruit()` le calcule depuis la liste des divisions. Il ne sert
+/// qu'à séparer les deux postes qui partagent le couple
+/// (chef de division, aucun rôle logistique) : commander une division qui
+/// instruit, ou commander la Division de Commandement et Logistique.
+///
+/// Laissé nul — la liste des divisions n'est pas encore lue, ou l'appelant ne
+/// l'a pas sous la main —, on rend le poste ordinaire. Mieux vaut le libellé
+/// le plus courant qu'un poste inventé sur un doute.
+Poste? posteDepuisRoles(
+  RoleScolarite? scolarite,
+  RoleLogistique? logistique, {
+  bool? divisionInstruit,
+}) {
+  // Traité avant la boucle, et non en s'en remettant à l'ordre de la table :
+  // deux postes y portent ce couple, et un jour quelqu'un la réordonnera.
+  if (scolarite == RoleScolarite.chefDivision && logistique == null) {
+    return divisionInstruit == false
+        ? Poste.divisionCommandementLogistique
+        : Poste.chefDivision;
+  }
   for (final e in rolesDuPoste.entries) {
     if (e.value.$1 == scolarite && e.value.$2 == logistique) return e.key;
   }
   return null;
 }
+
+/// `commandantPromotion` -> `commandant_promotion`.
+String _enSerpent(String nom) => nom
+    .replaceAllMapped(RegExp('[A-Z]'), (m) => '_${m[0]!.toLowerCase()}');
 
 /// Qui ouvre un compte pour qui, exprimé en postes — la chaîne de
 /// commandement plutôt qu'un pouvoir unique : l'administrateur nomme les
@@ -100,6 +150,7 @@ const postesCreables = <Poste, Set<Poste>>{
   Poste.administrateur: {
     Poste.administrateur,
     Poste.chefDivision,
+    Poste.divisionCommandementLogistique,
     Poste.commandantPromotion,
     Poste.commandantBrigade,
     Poste.infirmerie,
@@ -140,5 +191,8 @@ const postesCreables = <Poste, Set<Poste>>{
 String? titreDUsage(Poste? poste, {bool? divisionInstruit}) => switch (poste) {
   Poste.administrateur => "Commandant de l'école",
   Poste.chefDivision when divisionInstruit == false => 'Chef du bureau RH',
+  // Celui-ci n'a pas besoin qu'on lui dise quelle division : son poste la
+  // nomme déjà.
+  Poste.divisionCommandementLogistique => 'Chef du bureau RH',
   _ => null,
 };

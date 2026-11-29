@@ -15,6 +15,39 @@ ApprenantType apprenantTypeFromString(String value) {
   );
 }
 
+/// L'âge atteint à [le], en années révolues.
+///
+/// L'état nominatif porte une colonne AGE ; elle n'est pas reprise en base,
+/// car un âge rangé vieillit mal — celui d'un classeur de mai serait faux en
+/// novembre. Il se recalcule à chaque ouverture de la fiche.
+///
+/// Rend `null` sans date de naissance, et aussi quand la date est à venir :
+/// mieux vaut ne rien dire qu'annoncer un âge négatif.
+int? ageEnAnnees(DateTime? naissance, {DateTime? le}) {
+  if (naissance == null) return null;
+  final jour = le ?? DateTime.now();
+  var ans = jour.year - naissance.year;
+  final anniversairePasse =
+      jour.month > naissance.month ||
+      (jour.month == naissance.month && jour.day >= naissance.day);
+  if (!anniversairePasse) ans -= 1;
+  return ans < 0 ? null : ans;
+}
+
+/// La catégorie DORH, écrite en toutes lettres.
+///
+/// L'état nominatif la tient en trois lettres — OFF, SOF, MDR. Sur une fiche
+/// on la lit en entier, le sigle restant entre parenthèses : c'est lui qui
+/// figure sur les listes reçues, et on doit pouvoir rapprocher les deux.
+/// Un sigle inconnu est rendu tel quel plutôt que traduit de travers.
+String? libelleCategorie(String? categorie) => switch (categorie?.trim()) {
+  null || '' => null,
+  'OFF' => 'Officier (OFF)',
+  'SOF' => 'Sous-officier (SOF)',
+  'MDR' => 'Militaire du rang (MDR)',
+  final autre => autre,
+};
+
 extension ApprenantTypeLabel on ApprenantType {
   String get label => switch (this) {
     ApprenantType.eleve => 'Élève',
@@ -208,6 +241,38 @@ class Apprenant {
 
   final DateTime? deletionRequestedAt;
   final String? deletionRequestedBy;
+
+  /// Cette fiche relève-t-elle de l'état nominatif de la DORH ?
+  ///
+  /// Le personnel de l'école en relève par nature : ses rubriques paraissent
+  /// même vides, car un champ manquant est lui-même une information — on voit
+  /// ce que la DORH n'a pas transmis. Un élève fraîchement incorporé n'en
+  /// porte rien, et sa fiche ne s'alourdit pas de quinze lignes de tirets.
+  ///
+  /// Entre les deux il y a le stagiaire, et l'élève dont quelqu'un a renseigné
+  /// une rubrique à la main : dès qu'une seule est remplie, elles paraissent
+  /// toutes. Mieux vaut montrer un champ vide à côté d'un champ rempli que
+  /// cacher ce qui a été saisi.
+  bool get aUnEtatNominatif =>
+      type == ApprenantType.personnel ||
+      categorie != null ||
+      codeGrade != null ||
+      numeroMecano != null ||
+      dateDebutService != null ||
+      dateNomination != null ||
+      dateRetraite != null ||
+      positionStatutaire != null ||
+      unite != null ||
+      serviceAffectation != null ||
+      emploiTenu != null ||
+      diplomeMilitaire != null ||
+      diplomeMilitaireObtenuLe != null ||
+      diplomeCivil != null ||
+      domaine != null ||
+      regieDorh != null ||
+      regieSolde != null ||
+      matriculeSolde != null ||
+      observations != null;
 
   /// Le nom d'usage militaire : le NOM d'abord, le prénom ensuite.
   ///

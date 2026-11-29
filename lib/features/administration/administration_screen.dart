@@ -8,6 +8,7 @@ import '../../core/theme.dart';
 import '../../models/profil.dart';
 import '../../modules/logistique/features/admin/assistant_ia.dart';
 import '../../modules/scolarite/features/admin/espaces_eleves_screen.dart';
+import '../../modules/scolarite/models/division.dart';
 import '../auth/providers/auth_providers.dart';
 import 'services_screen.dart';
 import 'modifier_compte_dialog.dart';
@@ -126,6 +127,9 @@ class _ComptesState extends ConsumerState<_Comptes> {
   Widget build(BuildContext context) {
     final comptes = ref.watch(comptesProvider);
     final moi = ref.watch(profilCourantProvider).value;
+    // Elles disent lequel des deux postes qui partagent le rôle
+    // `chef_division` chaque compte occupe.
+    final divisions = ref.watch(divisionsProvider).value;
     final monPoste = moi == null
         ? null
         : posteDepuisRoles(moi.roleScolarite, moi.roleLogistique);
@@ -144,7 +148,9 @@ class _ComptesState extends ConsumerState<_Comptes> {
         ),
       ),
       data: (liste) {
-        final filtres = liste.where(_correspond).toList();
+        final filtres = liste
+            .where((c) => _correspond(c, divisions))
+            .toList();
 
         return ListView(
           children: [
@@ -203,6 +209,7 @@ class _ComptesState extends ConsumerState<_Comptes> {
             for (final (cellule, membres) in regrouperComptes(
               filtres,
               services,
+              divisions: divisions,
             )) ...[
               _EnteteCellule(titre: cellule, nombre: membres.length),
               for (final compte in membres) ...[
@@ -210,10 +217,7 @@ class _ComptesState extends ConsumerState<_Comptes> {
                   compte: compte,
                   cestMoi: compte.id == moi?.id,
                   sousMonAutorite: sousMonAutorite.contains(
-                    posteDepuisRoles(
-                      compte.roleScolarite,
-                      compte.roleLogistique,
-                    ),
+                    posteDuCompte(compte, divisions),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -226,9 +230,9 @@ class _ComptesState extends ConsumerState<_Comptes> {
     );
   }
 
-  bool _correspond(Profil compte) {
+  bool _correspond(Profil compte, List<Division>? divisions) {
     if (_recherche.trim().isEmpty) return true;
-    final poste = posteDepuisRoles(compte.roleScolarite, compte.roleLogistique);
+    final poste = posteDuCompte(compte, divisions);
     final champs = [
       compte.nomComplet,
       compte.matricule ?? '',

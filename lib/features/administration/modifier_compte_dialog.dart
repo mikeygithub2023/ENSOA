@@ -96,17 +96,34 @@ class _ModifierCompteDialogState extends ConsumerState<ModifierCompteDialog> {
     final monPoste = moi == null
         ? null
         : posteDepuisRoles(moi.roleScolarite, moi.roleLogistique);
+    // La division de ce compte ne se change pas d'ici : elle décide donc
+    // lequel des deux postes qui portent le rôle `chef_division` on lui
+    // propose. Offrir l'autre laisserait croire qu'on peut déplacer le compte
+    // d'une division à l'autre depuis cette fenêtre.
+    final instruit = divisionInstruit(
+      widget.compte.divisionId,
+      ref.watch(divisionsProvider).value,
+    );
     final postesOuverts = (postesCreables[monPoste] ?? const <Poste>{})
+        .where(
+          (p) => switch (p) {
+            Poste.chefDivision => instruit != false,
+            Poste.divisionCommandementLogistique => instruit == false,
+            _ => true,
+          },
+        )
         .toList();
+
+    // Le poste stocké ne dit que les rôles ; la division dit le reste.
+    final posteAffiche = _poste == Poste.chefDivision && instruit == false
+        ? Poste.divisionCommandementLogistique
+        : _poste;
 
     // Le titre proposé suit la division de ce compte : commander une
     // division qui n'instruit personne, c'est tenir le personnel de l'école.
     final titrePropose = titreDUsage(
-      _poste,
-      divisionInstruit: divisionInstruit(
-        widget.compte.divisionId,
-        ref.watch(divisionsProvider).value,
-      ),
+      posteAffiche,
+      divisionInstruit: instruit,
     );
 
     return AlertDialog(
@@ -122,7 +139,9 @@ class _ModifierCompteDialogState extends ConsumerState<ModifierCompteDialog> {
             children: [
               DropdownButtonFormField<Poste>(
                 isExpanded: true,
-                initialValue: postesOuverts.contains(_poste) ? _poste : null,
+                initialValue: postesOuverts.contains(posteAffiche)
+                    ? posteAffiche
+                    : null,
                 decoration: InputDecoration(
                   labelText: 'Poste',
                   helperText: widget.cestMoi

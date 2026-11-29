@@ -67,9 +67,12 @@ final _ecransPortes = <String, Widget Function()>{
   '/scolarite/apprenants': () =>
       const ApprenantsListScreen(bureau: Bureau.instruction),
 
-  // Ressources humaines
+  // Scolarité : la situation des élèves et des stagiaires.
+  '/scolarite': () => const ApprenantsListScreen(bureau: Bureau.scolarite),
+
+  // Ressources humaines : le personnel de l'école, et lui seul.
   '/ressources-humaines': () =>
-      const ApprenantsListScreen(bureau: Bureau.ressourcesHumaines),
+      const ApprenantsListScreen(bureau: Bureau.personnel),
   '/scolarite/cours': () => const CoursScreen(),
   '/scolarite/matieres': () => const MatieresScreen(),
   '/scolarite/bulletins': () => const BulletinsScreen(),

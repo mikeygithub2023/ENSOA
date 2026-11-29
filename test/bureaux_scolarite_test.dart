@@ -73,10 +73,12 @@ void main() {
       ]);
     });
 
-    test('les ressources humaines ne reçoivent aucune note', () {
-      final onglets = ongletsDuBureau(
-        Bureau.ressourcesHumaines,
-        avecClasse: true,
+    test('ni la scolarité ni les RH ne reçoivent de note', () {
+      final onglets = ongletsDuBureau(Bureau.scolarite, avecClasse: true);
+      // Les deux bureaux posent les mêmes questions : seul change à qui.
+      expect(
+        ongletsDuBureau(Bureau.personnel, avecClasse: true),
+        ongletsDuBureau(Bureau.scolarite, avecClasse: true),
       );
       expect(onglets, [
         OngletEffectif.priseArmes,
@@ -97,7 +99,7 @@ void main() {
 
     // Elle est le chemin vers la fiche de chacun : la retirer à un bureau
     // l'empêcherait d'ouvrir le dossier de l'élève qu'il cherche.
-    test('la liste nominative reste aux deux', () {
+    test('la liste nominative reste aux trois', () {
       for (final bureau in Bureau.values) {
         for (final avecClasse in [true, false]) {
           expect(
@@ -116,7 +118,7 @@ void main() {
         OngletEffectif.effectif,
       ]);
       expect(
-        ongletsDuBureau(Bureau.ressourcesHumaines, avecClasse: false),
+        ongletsDuBureau(Bureau.scolarite, avecClasse: false),
         isNot(contains(OngletEffectif.statistiques)),
       );
     });
@@ -125,11 +127,12 @@ void main() {
   group('les sections du menu', () {
     // Le rangement reste vrai même s'il ne s'écrit nulle part : c'est lui qui
     // décide de l'ordre des entrées dans la colonne.
-    test("l'administrateur voit les quatre bureaux, dans l'ordre", () {
+    test("l'administrateur voit les cinq bureaux, dans l'ordre", () {
       expect(_sections(_administrateur), [
         SectionNav.commun,
         SectionNav.instruction,
-        SectionNav.ressourcesHumaines,
+        SectionNav.scolarite,
+        SectionNav.personnel,
         SectionNav.sante,
         SectionNav.soutienTechnique,
       ]);
@@ -144,9 +147,12 @@ void main() {
 
       // Le commandant de division tient l'instruction et le personnel de sa
       // division, rien de la santé ni du soutien technique.
+      // Sans savoir si sa division instruit, on ne lui retire rien : les
+      // deux bureaux de l'effectif lui restent ouverts.
       final sections = _sections(_profil(RoleScolarite.chefDivision));
       expect(sections, contains(SectionNav.instruction));
-      expect(sections, contains(SectionNav.ressourcesHumaines));
+      expect(sections, contains(SectionNav.scolarite));
+      expect(sections, contains(SectionNav.personnel));
       expect(sections, isNot(contains(SectionNav.sante)));
       expect(sections, isNot(contains(SectionNav.soutienTechnique)));
     });
@@ -155,12 +161,14 @@ void main() {
       final chemins = elementsPour(
         _profil(RoleScolarite.chefDivision),
       ).map((e) => e.chemin);
+      expect(chemins, contains('/scolarite'));
       expect(chemins, contains('/ressources-humaines'));
 
       // L'élève n'a pas à lire la situation de ses camarades.
       final eleve = elementsPour(
         _profil(RoleScolarite.eleveStagiaire),
       ).map((e) => e.chemin);
+      expect(eleve, isNot(contains('/scolarite')));
       expect(eleve, isNot(contains('/ressources-humaines')));
     });
   });
@@ -172,6 +180,7 @@ void main() {
       await _ouvrirLeMenu(tester, const Size(1600, 1400));
       for (final libelle in [
         'INSTRUCTION',
+        'SCOLARITÉ',
         'RESSOURCES HUMAINES',
         'SANTÉ',
         'SOUTIEN TECHNIQUE',
@@ -188,6 +197,7 @@ void main() {
     testWidgets('chaque bureau y porte son entrée', (tester) async {
       await _ouvrirLeMenu(tester, const Size(1600, 1400));
       expect(find.text('Instruction'), findsOneWidget);
+      expect(find.text('Scolarité'), findsOneWidget);
       expect(find.text('Ressources humaines'), findsOneWidget);
     });
 

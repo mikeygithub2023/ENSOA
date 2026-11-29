@@ -230,11 +230,16 @@ void main() {
   group('la rubrique', () {
     test('elle revient aux ressources humaines, jamais à l\'instruction', () {
       expect(
-        ongletsDuBureau(Bureau.ressourcesHumaines, avecClasse: true),
+        ongletsDuBureau(Bureau.scolarite, avecClasse: true),
         contains(OngletEffectif.locauxDisciplinaires),
       );
       expect(
-        ongletsDuBureau(Bureau.ressourcesHumaines, avecClasse: false),
+        ongletsDuBureau(Bureau.scolarite, avecClasse: false),
+        contains(OngletEffectif.locauxDisciplinaires),
+      );
+      // Le personnel y va aussi : un cadre puni y est consigné comme un élève.
+      expect(
+        ongletsDuBureau(Bureau.personnel, avecClasse: false),
         contains(OngletEffectif.locauxDisciplinaires),
       );
       expect(

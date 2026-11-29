@@ -226,13 +226,25 @@ void main() {
       );
     });
 
-    test('les ressources humaines la tiennent comme les autres', () {
+    // Les ressources humaines ne tiennent que le personnel : la division du
+    // commandement est tout ce qu'elles proposent, et la seule.
+    test('les ressources humaines ne tiennent que celle du commandement', () {
       expect(
         divisionsDuBureau(const [
           initiale,
           commandement,
-        ], Bureau.ressourcesHumaines),
-        hasLength(2),
+        ], Bureau.personnel).map((d) => d.nom),
+        ['Division de Commandement et Logistique'],
+      );
+    });
+
+    test("la scolarité l'écarte comme l'instruction", () {
+      expect(
+        divisionsDuBureau(const [
+          initiale,
+          commandement,
+        ], Bureau.scolarite).map((d) => d.nom),
+        ['Division de Formation Initiale'],
       );
     });
   });

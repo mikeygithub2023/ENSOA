@@ -328,7 +328,7 @@ class _Contenu extends StatelessWidget {
               ),
             ],
           ),
-        if (bureau == Bureau.ressourcesHumaines) ...[
+        if (bureau.tientLaSituation) ...[
           _Bloc(
             titre: 'Disponibilité',
             sousTitre:

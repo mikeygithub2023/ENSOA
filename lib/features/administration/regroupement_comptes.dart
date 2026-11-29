@@ -1,5 +1,20 @@
 import '../../core/postes.dart';
 import '../../models/profil.dart';
+import '../../modules/scolarite/models/division.dart';
+
+/// Le poste d'un compte, su de ses rôles et de sa division.
+///
+/// Les rôles seuls ne suffisent pas : commander une division qui instruit et
+/// commander la Division de Commandement et Logistique posent le même rôle
+/// `chef_division`. C'est la division rattachée au compte qui les sépare, et
+/// [divisions] sert à la reconnaître. Tant qu'elle n'est pas lue, le poste
+/// ordinaire est rendu — la liste se corrigera d'elle-même au chargement.
+Poste? posteDuCompte(Profil compte, List<Division>? divisions) =>
+    posteDepuisRoles(
+      compte.roleScolarite,
+      compte.roleLogistique,
+      divisionInstruit: divisionInstruit(compte.divisionId, divisions),
+    );
 
 /// La cellule où l'on cherche un compte : on pense « le garage », « la
 /// santé », pas « le compte n° 27 ». Les comptes de l'école ne portent pas
@@ -8,6 +23,8 @@ import '../../models/profil.dart';
 String celluleDuPoste(Poste? poste) => switch (poste) {
   Poste.administrateur => 'Commandement et administration',
   Poste.chefDivision => 'Commandants de division',
+  Poste.divisionCommandementLogistique =>
+    'Division de Commandement et Logistique',
   Poste.commandantPromotion => 'Commandants de promotion',
   Poste.commandantBrigade => 'Commandants de brigade',
   Poste.infirmerie => 'Service de santé',
@@ -27,15 +44,20 @@ String celluleDuPoste(Poste? poste) => switch (poste) {
 /// cellule, les comptes vont par ordre alphabétique du nom, puis du prénom.
 ///
 /// [services] : le nom de chaque service créé, par identifiant.
+/// [divisions] sert à reconnaître celui qui commande la Division de
+/// Commandement et Logistique : son rôle est celui d'un commandant de
+/// division, seule sa division le distingue. Laissée nulle, il se range avec
+/// les commandants de division — ce qu'il est, après tout.
 List<(String, List<Profil>)> regrouperComptes(
   List<Profil> comptes,
-  Map<String, String> services,
-) {
+  Map<String, String> services, {
+  List<Division>? divisions,
+}) {
   final parCellule = <String, List<Profil>>{};
   final rang = <String, (int, String)>{};
 
   for (final c in comptes) {
-    final poste = posteDepuisRoles(c.roleScolarite, c.roleLogistique);
+    final poste = posteDuCompte(c, divisions);
     final service = poste == Poste.profilPersonnalise
         ? services[c.profilPersonnaliseId]
         : null;

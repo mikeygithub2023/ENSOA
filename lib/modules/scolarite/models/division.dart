@@ -31,6 +31,22 @@ extension DivisionCursus on Division {
   bool get tientDuPersonnel => code == codeDivisionCommandement;
 }
 
+/// La Division de Commandement et Logistique, si la liste la porte.
+///
+/// Il n'y en a qu'une, et c'est voulu : le poste qui la commande ne demande
+/// pas laquelle commander. La faire choisir dans une liste n'ouvrirait que la
+/// porte à l'erreur.
+///
+/// On la reconnaît à son code, non au fait qu'elle tienne du personnel :
+/// l'école pourrait un jour en créer une autre qui n'instruit pas, et le
+/// poste doit continuer de désigner celle-ci.
+Division? divisionDeCommandement(List<Division>? divisions) {
+  for (final d in divisions ?? const <Division>[]) {
+    if (d.code == codeDivisionCommandement) return d;
+  }
+  return null;
+}
+
 /// La division portant cet identifiant instruit-elle des élèves ?
 ///
 /// La Division de Commandement et Logistique n'instruit personne : elle tient

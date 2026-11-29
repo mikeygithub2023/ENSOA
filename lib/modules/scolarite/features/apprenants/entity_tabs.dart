@@ -48,7 +48,8 @@ List<OngletEffectif> ongletsDuBureau(
       OngletEffectif.effectif,
       if (avecClasse) ...[OngletEffectif.resultats, OngletEffectif.controles],
     ],
-    Bureau.ressourcesHumaines => [
+    // Les mêmes questions aux deux effectifs : seul change qui y répond.
+    Bureau.scolarite || Bureau.personnel => [
       OngletEffectif.priseArmes,
       OngletEffectif.effectif,
       if (avecClasse) OngletEffectif.statistiques,
@@ -151,7 +152,7 @@ class _EntityTabsViewState extends State<EntityTabsView>
     division: widget.division,
     classe: widget.classe,
     sousPromotion: widget.sousPromotion,
-    avecPersonnel: widget.bureau == Bureau.ressourcesHumaines,
+    avecPersonnel: widget.bureau == Bureau.personnel,
   );
 
   /// Les modules ne concernent que les classes (élèves) ; les stages n'ont
@@ -212,7 +213,7 @@ class _EntityTabsViewState extends State<EntityTabsView>
     ),
     OngletEffectif.statistiques => StatistiquesClasseTabView(
       classe: widget.classe!,
-      bureau: Bureau.ressourcesHumaines,
+      bureau: widget.bureau,
       apprenantsRetenus: widget.apprenantsRetenus,
     ),
     OngletEffectif.controles => ControlesTabView(
