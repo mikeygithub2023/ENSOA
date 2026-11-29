@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:sig_ensoa/core/theme.dart' hide AlertLevel, AlertLevelColor;
 import '../../models/classe.dart';
 import '../../models/division.dart';
+import 'appreciations_tab_view.dart';
 import 'absences_tab_view.dart';
 import 'bureaux.dart';
 import 'consultations_medicales_tab_view.dart';
@@ -25,6 +26,7 @@ enum OngletEffectif {
   permissions,
   absences,
   locauxDisciplinaires,
+  appreciations,
   dossierPension,
   decorations,
 }
@@ -62,6 +64,10 @@ List<OngletEffectif> ongletsDuBureau(
       OngletEffectif.permissions,
       OngletEffectif.absences,
       OngletEffectif.locauxDisciplinaires,
+      // Les appréciations suivent une scolarité : elles sont au bureau qui
+      // suit des élèves, et le personnel n'en a pas. C'est l'exact envers
+      // des deux rubriques qui ferment la barre des ressources humaines.
+      if (bureau == Bureau.scolarite) OngletEffectif.appreciations,
       // Ces deux rubriques ne sont pas des faits du jour mais l'état d'un
       // dossier : elles ferment la barre, après ce qui se relève au
       // quotidien.
@@ -180,6 +186,7 @@ class _EntityTabsViewState extends State<EntityTabsView>
     OngletEffectif.permissions => 'Permissions',
     OngletEffectif.absences => 'Absences',
     OngletEffectif.locauxDisciplinaires => 'Locaux disciplinaires',
+    OngletEffectif.appreciations => 'Appréciations',
     OngletEffectif.dossierPension => 'Dossier pension',
     OngletEffectif.decorations => 'Décorations',
   };
@@ -199,6 +206,7 @@ class _EntityTabsViewState extends State<EntityTabsView>
     OngletEffectif.permissions => Icons.assignment_turned_in_outlined,
     OngletEffectif.absences => Icons.event_busy_outlined,
     OngletEffectif.locauxDisciplinaires => Icons.gavel_outlined,
+    OngletEffectif.appreciations => Icons.star_outline_rounded,
     OngletEffectif.dossierPension => Icons.folder_shared_outlined,
     OngletEffectif.decorations => Icons.military_tech_outlined,
   };
@@ -247,6 +255,12 @@ class _EntityTabsViewState extends State<EntityTabsView>
       apprenantsRetenus: widget.apprenantsRetenus,
     ),
     OngletEffectif.locauxDisciplinaires => LocauxDisciplinairesTabView(
+      division: widget.division,
+      classe: widget.classe,
+      classesRetenues: widget.classesRetenues,
+      apprenantsRetenus: widget.apprenantsRetenus,
+    ),
+    OngletEffectif.appreciations => AppreciationsTabView(
       division: widget.division,
       classe: widget.classe,
       classesRetenues: widget.classesRetenues,

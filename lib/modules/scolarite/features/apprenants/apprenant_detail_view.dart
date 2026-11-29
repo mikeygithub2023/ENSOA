@@ -24,6 +24,7 @@ import '../../models/sous_module.dart';
 import '../../shared/widgets/common.dart';
 import '../matieres/providers/matieres_providers.dart';
 import 'antecedents_medicaux_dialog.dart';
+import 'appreciations_section.dart';
 import 'import_photos.dart';
 import 'moyennes.dart';
 import 'pension_bilan.dart';
@@ -904,6 +905,24 @@ class ApprenantDetailView extends ConsumerWidget {
             const SectionHeader(title: 'Mouvements'),
             const SizedBox(height: 12),
             _MouvementsSection(apprenant: apprenant, peutEcrire: showActions),
+          ],
+          // Les appréciations hebdomadaires suivent une scolarité : elles
+          // sont à l'élève et au stagiaire, et le personnel n'en a pas.
+          // C'est l'exact envers des trois rubriques de carrière.
+          if (!apprenant.tientDeLaCarriere) ...[
+            const SizedBox(height: 20),
+            const SectionHeader(title: 'Appréciations'),
+            const SizedBox(height: 4),
+            Text(
+              "Ce que les notes ne disent pas : la tenue, la discipline, "
+              "l'esprit de corps, semaine après semaine.",
+              style: TextStyle(color: AppColors.inkMuted),
+            ),
+            const SizedBox(height: 12),
+            AppreciationsSection(
+              apprenant: apprenant,
+              peutEcrire: showActions,
+            ),
           ],
           if (classe != null) ...[
             const SizedBox(height: 20),

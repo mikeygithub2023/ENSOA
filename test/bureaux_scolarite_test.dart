@@ -83,6 +83,9 @@ void main() {
         OngletEffectif.permissions,
         OngletEffectif.absences,
         OngletEffectif.locauxDisciplinaires,
+        // Les appréciations hebdomadaires suivent une scolarité : la
+        // scolarité les porte, le personnel non.
+        OngletEffectif.appreciations,
       ]);
       expect(onglets, isNot(contains(OngletEffectif.resultats)));
       expect(onglets, isNot(contains(OngletEffectif.controles)));
@@ -111,19 +114,41 @@ void main() {
       }
     });
 
+    // Les appréciations sont à la scolarité seule : un cadre de l'école
+    // n'est pas apprécié par son commandant de promotion.
+    test('les appréciations sont à la scolarité seule', () {
+      for (final avecClasse in [true, false]) {
+        expect(
+          ongletsDuBureau(Bureau.scolarite, avecClasse: avecClasse),
+          contains(OngletEffectif.appreciations),
+        );
+        for (final autre in [Bureau.instruction, Bureau.personnel]) {
+          expect(
+            ongletsDuBureau(autre, avecClasse: avecClasse),
+            isNot(contains(OngletEffectif.appreciations)),
+          );
+        }
+      }
+    });
+
     // Tout le reste leur est commun : les deux bureaux posent les mêmes
     // questions — présent, absent, en permission, aux locaux —, et seul
     // change à qui.
     test('pour le reste, les deux bureaux se suivent', () {
+      const propres = {
+        OngletEffectif.dossierPension,
+        OngletEffectif.decorations,
+        OngletEffectif.appreciations,
+      };
       for (final avecClasse in [true, false]) {
-        final rh = ongletsDuBureau(Bureau.personnel, avecClasse: avecClasse)
-            .where(
-              (o) =>
-                  o != OngletEffectif.dossierPension &&
-                  o != OngletEffectif.decorations,
-            )
-            .toList();
-        expect(rh, ongletsDuBureau(Bureau.scolarite, avecClasse: avecClasse));
+        List<OngletEffectif> sansLesPropres(Bureau b) =>
+            ongletsDuBureau(b, avecClasse: avecClasse)
+                .where((o) => !propres.contains(o))
+                .toList();
+        expect(
+          sansLesPropres(Bureau.personnel),
+          sansLesPropres(Bureau.scolarite),
+        );
       }
     });
 

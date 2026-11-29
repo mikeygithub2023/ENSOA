@@ -1,5 +1,5 @@
-// Les deux catalogues des ressources humaines : les pièces du dossier de
-// pension, et les décorations.
+// Les trois catalogues que l'école tient elle-même : les pièces du dossier
+// de pension, les décorations, et les rubriques d'appréciation.
 //
 // Ils sont livrés vides. Les pièces qu'exige la Direction des Ressources
 // Humaines et les décorations que décerne le Chef d'État-Major ne sont
@@ -23,6 +23,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sig_ensoa/core/erreurs.dart';
 import 'package:sig_ensoa/core/theme.dart' hide AlertLevel, AlertLevelColor;
 import '../../shared/widgets/common.dart';
+import 'providers/appreciations_providers.dart';
 import 'providers/decorations_providers.dart';
 import 'providers/pension_providers.dart';
 
@@ -199,6 +200,64 @@ Future<void> showCatalogueDecorationsDialog(BuildContext context) {
         ref.invalidate(toutLeCatalogueDecorationsProvider);
         ref.invalidate(catalogueDecorationsProvider);
         ref.invalidate(decorationsRecuesProvider);
+      },
+    ),
+  );
+}
+
+/// Ouvre la gestion des rubriques d'appréciation.
+///
+/// Celui-ci n'est pas livré vide : l'école a donné ses sept rubriques de
+/// départ, et a dit qu'elle verrait à l'usage. C'est donc un point de
+/// départ qu'on amende, et non une liste à inventer.
+Future<void> showRubriquesAppreciationDialog(BuildContext context) {
+  return _ouvrir(
+    context,
+    _Pilote(
+      titre: "Rubriques d'appréciation",
+      consigne:
+          "Ce sur quoi les cadres apprécient les élèves, dans l'ordre où "
+          "les rubriques se présentent à la saisie. Une rubrique retirée du "
+          "service se désactive plutôt que de s'effacer : les appréciations "
+          "déjà portées gardent leur sens.",
+      nomSingulier: 'rubrique',
+      avecObligatoire: false,
+      lire: (ref) => [
+        for (final r
+            in ref.watch(toutesLesRubriquesAppreciationProvider).value ?? [])
+          _Entree(
+            id: r.id,
+            libelle: r.libelle,
+            ordre: r.ordre,
+            active: r.active,
+            obligatoire: false,
+          ),
+      ],
+      creer: (ref, {required libelle, required ordre, required obligatoire}) =>
+          ref
+              .read(appreciationsRepositoryProvider)
+              .creerRubrique(libelle: libelle, ordre: ordre),
+      modifier:
+          (
+            ref,
+            id, {
+            required libelle,
+            required ordre,
+            required obligatoire,
+            required active,
+          }) => ref
+              .read(appreciationsRepositoryProvider)
+              .modifierRubrique(
+                id,
+                libelle: libelle,
+                ordre: ordre,
+                active: active,
+              ),
+      supprimer: (ref, id) =>
+          ref.read(appreciationsRepositoryProvider).supprimerRubrique(id),
+      rafraichir: (ref) {
+        ref.invalidate(toutesLesRubriquesAppreciationProvider);
+        ref.invalidate(rubriquesAppreciationProvider);
       },
     ),
   );
