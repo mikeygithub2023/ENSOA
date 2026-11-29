@@ -274,6 +274,19 @@ class Apprenant {
       matriculeSolde != null ||
       observations != null;
 
+  /// La formation civile porte-t-elle quelque chose ?
+  ///
+  /// La carte « Formation civile » tient deux sources : les diplômes
+  /// rattachés à la fiche, qui s'affichent en pastilles, et les trois
+  /// rubriques de l'état nominatif, qui s'affichent en lignes. Quand les
+  /// premiers manquent, la carte annonce « Aucun diplôme renseigné » — et se
+  /// contredit aussitôt si une ligne en nomme un. Ce témoin sert à taire ce
+  /// message : il ne doit paraître que si la carte est vraiment vide.
+  bool get aUneFormationCivile =>
+      (diplomeCivil ?? '').trim().isNotEmpty ||
+      (qualification ?? '').trim().isNotEmpty ||
+      (permisConduire ?? '').trim().isNotEmpty;
+
   /// Le nom d'usage militaire : le NOM d'abord, le prénom ensuite.
   ///
   /// C'est ainsi qu'on appelle quelqu'un au rapport, ainsi qu'il se présente,

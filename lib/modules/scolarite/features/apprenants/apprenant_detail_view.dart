@@ -692,11 +692,17 @@ class ApprenantDetailView extends ConsumerWidget {
                   const SectionHeader(title: 'Formation civile'),
                   const SizedBox(height: 16),
                   diplomesAsync.when(
+                    // Sans pastille, la carte annonçait « Aucun diplôme
+                    // renseigné » — au-dessus d'une ligne qui en nommait un.
+                    // Le message ne paraît plus que si rien n'est renseigné
+                    // nulle part ; autrement les lignes parlent seules.
                     data: (diplomes) => diplomes.isEmpty
-                        ? const Text(
-                            'Aucun diplôme renseigné.',
-                            style: TextStyle(color: AppColors.inkMuted),
-                          )
+                        ? (apprenant.aUneFormationCivile
+                              ? const SizedBox.shrink()
+                              : const Text(
+                                  'Aucun diplôme renseigné.',
+                                  style: TextStyle(color: AppColors.inkMuted),
+                                ))
                         : Wrap(
                             spacing: 8,
                             runSpacing: 8,

@@ -69,6 +69,72 @@ void main() {
     });
   });
 
+  // La carte « Formation civile » tient deux sources : les diplômes rattachés
+  // à la fiche, en pastilles, et trois rubriques de l'état nominatif, en
+  // lignes. Sans pastille elle annonçait « Aucun diplôme renseigné » au-dessus
+  // d'une ligne qui en nommait un — le lieutenant-colonel DJAMA s'y est vu
+  // refuser son DESS. Ce témoin fait taire le message.
+  group('la formation civile', () {
+    test('un diplôme civil suffit à la remplir', () {
+      expect(
+        const Apprenant(
+          id: 'p-2',
+          divisionId: 'd-dcl',
+          type: ApprenantType.personnel,
+          nom: 'DJAMA DJAMA',
+          prenom: 'YANNICK JOCELYN',
+          statut: ApprenantStatut.actif,
+          diplomeCivil: 'DESS FINANCES COMPTABILITE',
+        ).aUneFormationCivile,
+        isTrue,
+      );
+    });
+
+    test('la qualification et le permis la remplissent aussi', () {
+      expect(
+        const Apprenant(
+          id: 'p-3',
+          divisionId: 'd-dcl',
+          type: ApprenantType.personnel,
+          nom: 'KONE',
+          prenom: 'Ali',
+          statut: ApprenantStatut.actif,
+          qualification: 'Comptable',
+        ).aUneFormationCivile,
+        isTrue,
+      );
+      expect(
+        const Apprenant(
+          id: 'p-4',
+          divisionId: 'd-dcl',
+          type: ApprenantType.personnel,
+          nom: 'TRAORE',
+          prenom: 'Sita',
+          statut: ApprenantStatut.actif,
+          permisConduire: 'B',
+        ).aUneFormationCivile,
+        isTrue,
+      );
+    });
+
+    // Un champ rempli d'espaces est un champ vide : le message doit paraître.
+    test('rien, ou des espaces, laissent la carte vide', () {
+      expect(_personnel.aUneFormationCivile, isFalse);
+      expect(
+        const Apprenant(
+          id: 'p-5',
+          divisionId: 'd-dcl',
+          type: ApprenantType.personnel,
+          nom: 'YAO',
+          prenom: 'Koffi',
+          statut: ApprenantStatut.actif,
+          diplomeCivil: '   ',
+        ).aUneFormationCivile,
+        isFalse,
+      );
+    });
+  });
+
   group('la catégorie DORH', () {
     test('les trois sigles se lisent en toutes lettres', () {
       expect(libelleCategorie('OFF'), 'Officier (OFF)');
