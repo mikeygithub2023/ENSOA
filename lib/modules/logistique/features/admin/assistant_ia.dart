@@ -10,7 +10,7 @@ import '../../shared/widgets/widgets.dart';
 
 /// L'assistant — l'administrateur pose une question en langage naturel sur
 /// l'état de l'école ; la fonction serveur `assistant-ia` rassemble un
-/// instantané des données, interroge DeepSeek, et renvoie une réponse
+/// instantané des données, interroge le modèle, et renvoie une réponse
 /// structurée (texte + graphique éventuel) affichée ici.
 class AssistantIa extends ConsumerStatefulWidget {
   const AssistantIa({super.key});
