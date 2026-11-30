@@ -376,3 +376,29 @@ List<SectionNav> sectionsVues(List<ElementNav> entrees) {
   }
   return vues;
 }
+
+/// L'entrée que la barre allume pour une adresse donnée.
+///
+/// Deux entrées peuvent préfixer la même adresse : « Scolarité » tient
+/// `/scolarite`, « Santé » tient `/scolarite/sante`. Un simple `startsWith`
+/// les allumait toutes les deux, et l'on cliquait sur Santé en voyant
+/// Scolarité s'allumer avec.
+///
+/// On retient donc **la plus longue qui corresponde**, et seulement sur une
+/// frontière de segment : `/scolarite` ne doit rien allumer pour une adresse
+/// `/scolarites`, qui est un autre mot.
+///
+/// Rend le chemin de l'entrée retenue, ou `null` si l'adresse ne relève
+/// d'aucune — une sous-route dont l'entrée est masquée pour ce profil, par
+/// exemple.
+String? cheminActif(String location, Iterable<String> chemins) {
+  String? retenu;
+  for (final chemin in chemins) {
+    final correspond = chemin == '/'
+        ? location == '/'
+        : location == chemin || location.startsWith('$chemin/');
+    if (!correspond) continue;
+    if (retenu == null || chemin.length > retenu.length) retenu = chemin;
+  }
+  return retenu;
+}

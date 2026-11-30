@@ -389,6 +389,13 @@ class _BarreState extends ConsumerState<_Barre> {
     final largeur = etendu ? 236.0 : 72.0;
     final rayon = etendu ? AppRadii.shell : AppRadii.pill;
 
+    // Une seule entrée s'allume, la plus précise : la santé tient
+    // `/scolarite/sante`, qui commence par le chemin de la scolarité.
+    final actif = cheminActif(widget.location, [
+      for (final e in widget.entrees) e.chemin,
+      if (widget.voitAudit) '/audit',
+    ]);
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -415,9 +422,7 @@ class _BarreState extends ConsumerState<_Barre> {
                       iconeArme: e.iconeArme,
                       libelle: e.libelle,
                       etendu: etendu,
-                      actif: e.chemin == '/'
-                          ? widget.location == '/'
-                          : widget.location.startsWith(e.chemin),
+                      actif: e.chemin == actif,
                       // Seules les notifications portent un compteur : le
                       // reste de la barre n'a rien qui attende une réponse.
                       badge: e.chemin == '/notifications' ? nonLues : 0,
@@ -431,7 +436,7 @@ class _BarreState extends ConsumerState<_Barre> {
                       icone: Icons.fact_check_rounded,
                       libelle: "Journal d'audit",
                       etendu: etendu,
-                      actif: widget.location.startsWith('/audit'),
+                      actif: actif == '/audit',
                       onTap: () => context.go('/audit'),
                     ),
                   ],
