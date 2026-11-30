@@ -43,6 +43,7 @@ import {
   MAX_PROPOSITIONS,
   MIN_PROPOSITIONS,
   type Question,
+  propositionsMelangees,
   questionsRetenues,
   SCHEMA_QCM,
 } from "./questions.ts";
@@ -212,7 +213,11 @@ ${extrait.texte}`,
 
     // Le schéma garantit la forme, jamais le sens : une question sans bonne
     // réponse le respecte parfaitement. C'est ici qu'on la refuse.
-    const questions: Question[] = questionsRetenues(brut);
+    //
+    // Et on mélange : le modèle écrit toujours la bonne réponse en premier.
+    const questions: Question[] = propositionsMelangees(
+      questionsRetenues(brut),
+    );
 
     if (questions.length === 0) {
       return jsonResponse({

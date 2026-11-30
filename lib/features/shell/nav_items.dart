@@ -107,6 +107,27 @@ const elementsNav = <ElementNav>[
     section: SectionNav.commun,
   ),
 
+  // L'assistant. Il était rangé en quatrième onglet de l'« Administration »,
+  // où personne n'allait le chercher : on ouvre cette rubrique pour créer un
+  // compte, pas pour interroger l'école. Il tient donc son entrée, en haut de
+  // la colonne, là où l'on passe.
+  //
+  // Les deux permissions sont exactement celles qui ouvraient l'onglet : ni un
+  // compte de plus, ni un de moins. Et ce n'est pas le menu qui protège — la
+  // fonction serveur relit le rôle de l'appelant et ne rassemble que ce qu'il
+  // commande : la scolarité pour l'administrateur de l'école, le soutien
+  // technique pour son chef. Déplacer l'entrée ne touche à rien de cela.
+  ElementNav(
+    chemin: '/assistant',
+    libelle: 'Assistant IA',
+    icone: Icons.auto_awesome_rounded,
+    section: SectionNav.commun,
+    permissions: {
+      Permission.administrerScolarite,
+      Permission.administrerPlateforme,
+    },
+  ),
+
   // --- Instruction ---
 
   // Comme « Soutien technique » plus bas : pour qui administre la plateforme,

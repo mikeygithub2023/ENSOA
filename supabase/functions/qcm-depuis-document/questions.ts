@@ -84,6 +84,45 @@ function questionRetenue(candidate: unknown): Question | null {
   return { enonce, propositions };
 }
 
+/// Les mêmes questions, propositions mélangées.
+///
+/// Le modèle écrit la bonne réponse en premier. Toujours. Ce n'est pas un
+/// défaut de sa part — il déroule le document et énonce ce qu'il vient d'y
+/// lire avant d'inventer les leurres —, mais sur un QCM de dix questions cela
+/// donne dix cases cochées en tête de liste : l'instructeur le voit d'un coup
+/// d'œil, et l'élève le devinerait plus vite encore.
+///
+/// On mélange donc ici, une fois, avant que l'instructeur ne relise. Mélanger
+/// plus tard — à l'affichage — ne suffirait pas : il faut qu'il voie son QCM
+/// tel qu'il sera, et non un ordre qui changerait sous ses yeux.
+///
+/// [tirage] rend un nombre dans [0, 1[ ; il n'existe que pour que l'épreuve
+/// puisse le rendre prévisible. Le hasard reste le hasard : une bonne réponse
+/// retombe parfois en première place, et c'est bien ainsi — l'écarter
+/// systématiquement serait un autre motif, aussi lisible que le premier.
+export function propositionsMelangees(
+  questions: Question[],
+  tirage: () => number = Math.random,
+): Question[] {
+  return questions.map((question) => ({
+    enonce: question.enonce,
+    propositions: melange(question.propositions, tirage),
+  }));
+}
+
+/// Fisher-Yates : chaque permutation a la même chance, et la liste rendue
+/// porte exactement les mêmes éléments. Un `sort()` au comparateur hasardeux
+/// aurait été plus court et faux — il biaise, et sur certaines plateformes
+/// il lève.
+function melange<T>(elements: T[], tirage: () => number): T[] {
+  const copie = [...elements];
+  for (let i = copie.length - 1; i > 0; i--) {
+    const j = Math.floor(tirage() * (i + 1));
+    [copie[i], copie[j]] = [copie[j], copie[i]];
+  }
+  return copie;
+}
+
 /// La forme imposée à la réponse du modèle.
 ///
 /// Ce n'est pas la même chose que la consigne : la consigne demande, le

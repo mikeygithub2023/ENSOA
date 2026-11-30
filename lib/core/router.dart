@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../features/accueil/accueil_screen.dart';
 import '../features/administration/administration_screen.dart';
+import '../features/assistant/assistant_ia_screen.dart';
 import '../features/auth/changer_mot_de_passe_screen.dart';
 import '../features/auth/connexion_screen.dart';
 import '../features/auth/providers/auth_providers.dart';
@@ -56,6 +57,10 @@ class _Rafraichisseur extends ChangeNotifier {
 /// se lit d'un coup d'œil.
 final _ecransPortes = <String, Widget Function()>{
   '/administration': () => const AdministrationScreen(),
+
+  // L'assistant : il était un onglet de l'administration, il est une entrée
+  // du menu. Ce qu'il accepte de lire reste décidé par la fonction serveur.
+  '/assistant': () => const AssistantIaScreen(),
 
   // Instruction
   // Le regroupement du super administrateur, comme « Soutien technique ».

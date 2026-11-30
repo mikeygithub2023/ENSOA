@@ -6,7 +6,6 @@ import '../../core/postes.dart';
 import '../../core/roles.dart';
 import '../../core/theme.dart';
 import '../../models/profil.dart';
-import '../../modules/logistique/features/admin/assistant_ia.dart';
 import '../../modules/scolarite/features/admin/espaces_eleves_screen.dart';
 import '../../modules/scolarite/models/division.dart';
 import '../auth/providers/auth_providers.dart';
@@ -17,7 +16,7 @@ import 'providers/comptes_providers.dart';
 import 'providers/profils_personnalises_providers.dart';
 import 'regroupement_comptes.dart';
 
-enum _Rubrique { comptes, services, espacesEleves, assistant }
+enum _Rubrique { comptes, services, espacesEleves }
 
 /// L'administration : les comptes du personnel, et les espaces des élèves.
 ///
@@ -41,17 +40,13 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
     // Ouvrir l'espace d'un élève est un acte de la scolarité : un chef de
     // service du soutien technique n'a pas à y toucher.
     final espaces = moi != null && moi.peut(Permission.administrerScolarite);
-    // L'assistant interroge les données du domaine que l'on commande : il est
-    // ouvert à l'administrateur comme au chef du Soutien Technique, et la
-    // fonction serveur borne ce que chacun peut lui faire lire.
-    final assistant =
-        moi != null &&
-        (moi.peut(Permission.administrerScolarite) ||
-            moi.peut(Permission.administrerPlateforme));
-
+    // L'assistant n'est plus un onglet d'ici : il a sa propre entrée dans le
+    // menu (« Assistant IA »), avec les deux mêmes permissions qu'il portait
+    // sur cet onglet. On venait ici pour ouvrir un compte, pas pour
+    // interroger l'école — il n'y était vu de personne.
     final services = moi != null && moi.peut(Permission.administrerPlateforme);
 
-    if (!espaces && !assistant && !services) return const _Comptes();
+    if (!espaces && !services) return const _Comptes();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -77,12 +72,6 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
                 label: Text('Espaces élèves'),
                 icon: Icon(Icons.groups_rounded, size: 18),
               ),
-            if (assistant)
-              const ButtonSegment(
-                value: _Rubrique.assistant,
-                label: Text('Assistant'),
-                icon: Icon(Icons.auto_awesome_rounded, size: 18),
-              ),
           ],
           selected: {_rubrique},
           showSelectedIcon: false,
@@ -95,7 +84,6 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
             _Rubrique.comptes => const _Comptes(),
             _Rubrique.services => const ServicesScreen(),
             _Rubrique.espacesEleves => const EspacesElevesScreen(),
-            _Rubrique.assistant => const AssistantIa(),
           },
         ),
       ],
