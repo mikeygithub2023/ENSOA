@@ -20,13 +20,26 @@ extension AppRoleCompat on RoleScolarite {
   String get dbValue => valeurDb;
 }
 
-/// Un rôle inconnu retombe sur le plus fermé de tous.
+/// Un rôle inconnu retombe sur celui qui n'ouvre rien.
 ///
-/// Il retombait sur `instructeur`, ce qui donnait à un rôle qu'on ne sait pas
-/// lire l'accès aux fiches des élèves. La RLS l'aurait refusé, mais l'écran
-/// se serait ouvert : mieux vaut qu'un rôle inconnu ne puisse rien.
+/// Le repli a déjà été faux deux fois, dans les deux sens, et c'est pourquoi
+/// ce commentaire est long :
+///
+///  - Il retombait d'abord sur `instructeur`, qui donnait alors l'accès aux
+///    fiches des élèves. La RLS l'aurait refusé, mais l'écran se serait
+///    ouvert.
+///  - Il est passé sur `eleveStagiaire`, qu'on croyait le plus fermé. Il ne
+///    l'était pas : il porte `suivreCours` et `voirSonEspaceEleve`. Et comme
+///    `instructeur` — la valeur PAR DÉFAUT de `socle.profiles` — manquait à
+///    l'énumération, **tout compte resté sur cette valeur était lu comme un
+///    élève**. Dix cadres de l'école en portaient les permissions, et l'écran
+///    des espaces élèves proposait de les effacer. Constaté le 2026-12-01.
+///
+/// `instructeur` est désormais déclaré, et sa table de permissions est vide.
+/// Le repli y mène donc, et il est enfin ce qu'il prétendait être : un rôle
+/// qu'on ne sait pas lire n'ouvre rien. `test/roles_repli_test.dart` le tient.
 AppRole appRoleFromString(String? valeur) =>
-    roleScolariteDepuisDb(valeur) ?? RoleScolarite.eleveStagiaire;
+    roleScolariteDepuisDb(valeur) ?? RoleScolarite.instructeur;
 
 /// Le profil tel que le connaissent les écrans de la scolarité : un rôle,
 /// une division, éventuellement une promotion.

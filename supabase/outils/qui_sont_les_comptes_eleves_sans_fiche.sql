@@ -3,37 +3,61 @@
 -- À coller dans le SQL Editor de Supabase. **Cette requête ne modifie rien.**
 --
 -- POURQUOI ELLE EXISTE. Le 2026-12-01, l'écran Administration › Espaces
--- élèves signalait 10 comptes élèves sans fiche d'apprenant, et proposait de
+-- élèves signalait 10 comptes élèves sans fiche d'apprenant et proposait de
 -- les fermer. Les noms étaient ceux de CADRES : Adjudant ABBAS, CNE BENIE,
 -- Capitaine TIA, LTN TRAORE… Le bouton échouait alors — il appelait une
 -- fonction serveur renommée —, ce qui a protégé ces comptes par accident.
 -- Le bouton est corrigé. **Il fermera donc pour de bon ce qu'on lui donne.**
 --
--- Un compte « élève sans fiche » peut être deux choses très différentes :
+-- ⚠ CE QUE LA PREMIÈRE VERSION DE CETTE REQUÊTE A RATÉ. Elle cherchait
+-- `role = 'eleve_stagiaire'` et rendait ZÉRO ligne, alors que l'écran en
+-- affichait dix. L'écart est la découverte :
 --
---   1. un vrai reliquat : un élève parti, dont la fiche a été supprimée et
---      dont le compte survit, encore capable d'ouvrir un espace vide ;
---   2. un compte de PERSONNEL à qui l'on a donné le rôle `eleve_stagiaire`
---      par erreur à l'ouverture. Celui-là ne doit surtout pas être fermé :
---      il faut lui rendre son poste. Le fermer ferait perdre à son titulaire
---      son accès, et au journal d'audit la trace de qui a fait quoi.
+--   `socle.app_role` compte SEPT valeurs ; l'application n'en connaît que
+--   six. `instructeur` manque à sa table de correspondance, et
+--   `appRoleFromString` fait retomber tout rôle non reconnu sur
+--   `eleveStagiaire`. Or `instructeur` est la valeur PAR DÉFAUT de
+--   `socle.profiles`, posée par le déclencheur `handle_new_user` à chaque
+--   création de compte.
 --
--- Ce que les colonnes permettent de trancher :
+-- Conséquence : tout compte resté sur `instructeur` est affiché comme
+-- « Élève / Stagiaire », n'a aucune fiche d'apprenant, et paraît donc être
+-- un compte élève orphelin. Son titulaire porte en outre, DANS
+-- L'APPLICATION, les seules permissions d'un élève — il ne peut pas faire
+-- son travail.
 --
---   fiche_personnel   le nom ou le matricule correspond à une fiche de
---                     personnel existante -> c'est un cadre, cas 2.
---   fiche_eleve       une fiche d'élève porte le même nom -> le compte n'a
---                     simplement pas été rattaché ; rattacher plutôt que
---                     fermer.
---   deja_connecte     le compte a servi. Le fermer coupe quelqu'un.
---   role_logistique   un rôle logistique posé à côté du rôle scolarité est
---                     la signature d'un compte de cadre.
+-- La requête liste donc les comptes dont le rôle n'est PAS reconnu par
+-- l'application, et non ceux dont le rôle est `eleve_stagiaire`.
+--
+-- CE QU'IL NE FAUT PAS EN FAIRE. Ne pas fermer ces comptes : ils ne sont pas
+-- orphelins, ils sont mal étiquetés. Fermer coûterait à leur titulaire son
+-- accès, et au journal d'audit la trace de ce qu'il a fait. Le remède est de
+-- leur rendre leur poste.
 
+with connus as (
+  -- Exactement ce que `_valeursScolarite` contient dans lib/core/roles.dart.
+  -- Si cette liste et celle du code divergent, c'est le code qu'il faut
+  -- relire : c'est lui qui décide de ce qu'un cadre peut faire.
+  select unnest(array[
+    'admin',
+    'chef_division',
+    'commandant_promotion',
+    'commandant_brigade',
+    'eleve_stagiaire',
+    'medecin'
+  ]) as role
+)
 select
   p.nom,
   p.prenom,
   p.grade,
-  p.role::text                                    as role_scolarite,
+  p.role::text                                    as role_en_base,
+  (p.role::text in (select role from connus))     as role_reconnu,
+  -- Ce que l'application croit lire. C'est elle qui décide des permissions.
+  case
+    when p.role::text in (select role from connus) then p.role::text
+    else 'eleve_stagiaire  (repli)'
+  end                                             as role_vu_par_lapplication,
   p.role_logistique::text                         as role_logistique,
   p.actif,
   d.nom                                           as division,
@@ -60,10 +84,11 @@ select
 from socle.profiles p
 left join socle.divisions d on d.id = p.division_id
 left join auth.users u on u.id = p.id
-where p.role = 'eleve_stagiaire'
-  -- C'est exactement le critère de l'écran : aucun apprenant ne pointe vers
-  -- ce compte.
+where
+  -- Le critère de l'écran, reconstitué : ce que l'application PREND pour un
+  -- élève — le vrai rôle, ou n'importe quel rôle qu'elle ne sait pas lire.
+  (p.role = 'eleve_stagiaire' or p.role::text not in (select role from connus))
   and not exists (
     select 1 from scolarite.apprenants a where a.profile_id = p.id
   )
-order by p.nom, p.prenom;
+order by role_reconnu, p.nom, p.prenom;
