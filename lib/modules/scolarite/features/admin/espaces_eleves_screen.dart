@@ -13,6 +13,7 @@ import '../../shared/widgets/filtres_scolarite.dart';
 import '../apprenants/providers/apprenants_providers.dart';
 import '../matieres/providers/matieres_providers.dart';
 import 'data/espaces_eleves_repository.dart';
+import 'package:sig_ensoa/features/administration/providers/comptes_providers.dart';
 import 'providers/admin_providers.dart';
 
 /// Ouverture et fermeture des espaces élèves.
@@ -554,7 +555,7 @@ class _ComptesOrphelinsState extends ConsumerState<_ComptesOrphelins> {
     try {
       for (final orphelin in orphelins) {
         try {
-          await ref.read(adminRepositoryProvider).deleteUser(orphelin.id);
+          await ref.read(comptesRepositoryProvider).supprimer(orphelin.id);
           fermes++;
         } catch (e) {
           // Un compte en échec ne doit pas arrêter les autres : on les
