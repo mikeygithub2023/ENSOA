@@ -8,9 +8,11 @@
 # l'écraser, avec son nom et son icône au fond bleu marine.
 #
 # Ce qu'elle contient : la connexion, le changement du mot de passe
-# provisoire, puis Mes cours / Mes devoirs / Ma situation. Rien d'autre. Les
-# écrans de cadre ne sont pas cachés, ils sont absents du binaire, parce que
-# `lib/main_eleve.dart` ne mène à aucun d'eux.
+# provisoire, puis les cinq rubriques de l'élève — Accueil (son tableau de
+# bord : ce qu'il a à faire, ses statistiques), Cours, Exercices, Devoirs et
+# Moi (son assiduité, sa fiche). Rien d'autre. Les écrans de cadre ne sont pas
+# cachés, ils sont absents du binaire, parce que `lib/main_eleve.dart` ne mène
+# à aucun d'eux.
 #
 # Ce qu'elle apporte que la PWA ne peut pas apporter, et sa raison d'être :
 #

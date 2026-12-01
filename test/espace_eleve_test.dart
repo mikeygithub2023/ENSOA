@@ -26,8 +26,17 @@ import 'package:sig_ensoa/modules/scolarite/features/mon_espace/composer_devoir_
 import 'package:sig_ensoa/modules/scolarite/features/mon_espace/data/espace_eleve_repository.dart';
 import 'package:sig_ensoa/modules/scolarite/features/mon_espace/providers/espace_eleve_providers.dart';
 import 'package:sig_ensoa/modules/scolarite/features/mon_espace/ma_situation_vue.dart';
+import 'package:sig_ensoa/modules/scolarite/features/mon_espace/tableau_de_bord_vue.dart';
+import 'package:sig_ensoa/modules/scolarite/features/apprenants/providers/absences_providers.dart';
+import 'package:sig_ensoa/modules/scolarite/features/apprenants/providers/permissions_providers.dart';
+import 'package:sig_ensoa/modules/scolarite/features/cours/providers/cours_providers.dart';
+import 'package:sig_ensoa/modules/scolarite/features/matieres/providers/matieres_providers.dart';
+import 'package:sig_ensoa/modules/scolarite/models/absence.dart';
 import 'package:sig_ensoa/modules/scolarite/models/apprenant.dart';
+import 'package:sig_ensoa/modules/scolarite/models/classe.dart';
 import 'package:sig_ensoa/modules/scolarite/models/cours.dart';
+import 'package:sig_ensoa/modules/scolarite/models/division.dart';
+import 'package:sig_ensoa/modules/scolarite/models/permission.dart';
 
 /// Une ligne telle que `scolarite.qcm_sujet` la rend.
 Map<String, dynamic> ligne({
@@ -59,12 +68,17 @@ Cours devoir({String id = 'd1', int? dureeMinutes}) => Cours(
 /// Un dépôt qui ne parle à personne : il rend ce qu'on lui a mis.
 class _DepotFactice extends EspaceEleveRepository {
   _DepotFactice({
-    required this.questions,
+    this.questions = const [],
+    this.compositions = const [],
     this.secondesRestantes,
     this.echoueALOuverture,
   });
 
   final List<QuestionSujet> questions;
+
+  /// Ce que le serveur dirait de ses compositions. Vide par défaut : la
+  /// plupart des épreuves ouvrent un sujet neuf.
+  final List<MaComposition> compositions;
   final int? secondesRestantes;
   final String? echoueALOuverture;
 
@@ -94,7 +108,7 @@ class _DepotFactice extends EspaceEleveRepository {
   }
 
   @override
-  Future<List<MaComposition>> mesCompositions() async => const [];
+  Future<List<MaComposition>> mesCompositions() async => compositions;
 }
 
 Future<void> ouvrirLaComposition(
@@ -480,7 +494,10 @@ void main() {
       tester,
     ) async {
       await monter(tester);
-      expect(find.text('Mon avancement'), findsOneWidget);
+      // « Mon avancement » était ici jusqu'au 01/12/2026 ; il est passé au
+      // tableau de bord, et c'est le groupe suivant qui le garde. Un élève
+      // qui veut savoir où il en est ouvre l'accueil, il ne va pas le
+      // chercher derrière sa fiche.
       expect(find.text('Mon assiduité'), findsOneWidget);
       expect(find.text('Ma fiche'), findsOneWidget);
       expect(find.text('KOUAME Yao'), findsOneWidget);
@@ -535,6 +552,163 @@ void main() {
       expect(find.text('Téléphone'), findsNothing);
       expect(find.text('Courriel'), findsNothing);
       expect(find.text('Matricule'), findsOneWidget);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // Le tableau de bord.
+  //
+  // C'est l'écran le plus exposé de l'espace élève. Il ne liste pas : il
+  // **résume**, et un résumé appelle un chiffre unique. Le jour où quelqu'un
+  // voudra « donner à l'élève une idée de son niveau », c'est ici qu'il
+  // ajoutera la ligne — pas dans la fiche, pas dans la liste des devoirs.
+  //
+  // On le monte entier, avec des providers factices, plutôt que d'éprouver
+  // seulement `orientationsDeLeleve` : la logique est déjà tenue par
+  // `test/orientations_eleve_test.dart`, et ce qui manquerait alors est
+  // exactement ce qui se passe entre la logique et l'écran.
+  group('le tableau de bord', () {
+    const eleve = Apprenant(
+      id: 'app-1',
+      divisionId: 'div-dfi',
+      type: ApprenantType.eleve,
+      matricule: '37-0412',
+      nom: 'KOUAME',
+      prenom: 'Yao',
+      statut: ApprenantStatut.actif,
+      classeId: 'phase-fcb',
+      promotionId: 'promo-37',
+    );
+
+    Cours ressource(String id, TypeRessource type, {DateTime? remise}) => Cours(
+      id: id,
+      divisionId: 'div-dfi',
+      classeId: 'phase-fcb',
+      type: type,
+      titre: 'Ressource $id',
+      createdAt: DateTime(2026, 11, 28),
+      dateRemise: remise,
+      fichierPath: type == TypeRessource.devoir ? null : 'docs/$id.pdf',
+    );
+
+    Future<void> monter(
+      WidgetTester tester, {
+      List<Cours> ressources = const [],
+      List<MaComposition> compositions = const [],
+      List<Absence> absences = const [],
+    }) async {
+      tester.view.physicalSize = const Size(1200, 4200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            coursByClasseProvider.overrideWith((ref, _) async => ressources),
+            espaceEleveRepositoryProvider.overrideWithValue(
+              _DepotFactice(compositions: compositions),
+            ),
+            absencesByApprenantProvider.overrideWith((ref, _) async => absences),
+            permissionsByApprenantProvider.overrideWith(
+              (ref, _) async => const <Permission>[],
+            ),
+            divisionsProvider.overrideWith((ref) async => const <Division>[]),
+            classesListProvider.overrideWith((ref) async => const <Classe>[]),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: TableauDeBordVue(apprenant: eleve, onAller: (_) {}),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('il dit d’abord ce qu’il y a à faire', (tester) async {
+      await monter(
+        tester,
+        ressources: [
+          ressource('d1', TypeRessource.devoir, remise: DateTime(2026, 11, 1)),
+        ],
+      );
+      expect(find.text('À faire maintenant'), findsOneWidget);
+      expect(find.textContaining('dépassé'), findsOneWidget);
+    });
+
+    testWidgets('il porte les trois sections annoncées', (tester) async {
+      await monter(tester, ressources: [ressource('c1', TypeRessource.cours)]);
+      expect(find.text('À faire maintenant'), findsOneWidget);
+      expect(find.text('Mon avancement'), findsOneWidget);
+      expect(find.text('Mes statistiques'), findsOneWidget);
+      expect(find.text('Accès direct'), findsOneWidget);
+    });
+
+    testWidgets('le menu mène aux trois rubriques', (tester) async {
+      await monter(tester, ressources: [ressource('c1', TypeRessource.cours)]);
+      expect(find.text('Mes cours'), findsOneWidget);
+      expect(find.text('Mes exercices'), findsOneWidget);
+      expect(find.text('Mes devoirs'), findsOneWidget);
+    });
+
+    // L'épreuve qui compte. Tout ce qui s'affiche doit être un dénombrement.
+    testWidgets('aucune note, aucune moyenne, aucun rang', (tester) async {
+      await monter(
+        tester,
+        ressources: [
+          ressource('c1', TypeRessource.cours),
+          ressource('e1', TypeRessource.exercice),
+          ressource('d1', TypeRessource.devoir, remise: DateTime(2026, 12, 20)),
+          ressource('d2', TypeRessource.devoir),
+        ],
+        compositions: [
+          MaComposition(devoirId: 'd1', remisLe: DateTime(2026, 11, 29)),
+        ],
+        absences: [
+          Absence(
+            id: 'a1',
+            apprenantId: 'app-1',
+            divisionId: 'div-dfi',
+            classeId: 'phase-fcb',
+            dateDebut: DateTime(2026, 11, 20),
+            justifiee: false,
+          ),
+        ],
+      );
+
+      final textes = tester
+          .widgetList<Text>(find.byType(Text))
+          .map((t) => (t.data ?? '').toLowerCase())
+          .join(' | ');
+
+      for (final interdit in [
+        'moyenne',
+        'note',
+        'rang',
+        'classement',
+        'sur 20',
+        'coefficient',
+      ]) {
+        expect(
+          textes.contains(interdit),
+          isFalse,
+          reason:
+              '« $interdit » paraît dans le tableau de bord. La règle de '
+              'l’école est que l’élève voit des faits dénombrables, pas un '
+              'chiffre tiré de ses notes.\nTexte affiché = $textes',
+        );
+      }
+
+      // La garde de la garde : si la vue ne s'était pas construite, la
+      // boucle ci-dessus passerait au vert sur une chaîne vide.
+      expect(textes, contains('copies remises'));
+    });
+
+    // Rien d'écrivable : le tableau de bord ne modifie aucune donnée. Un
+    // champ de saisie trahirait un copier-coller depuis un écran de cadre.
+    testWidgets('rien ne s’y modifie', (tester) async {
+      await monter(tester, ressources: [ressource('c1', TypeRessource.cours)]);
+      expect(find.byType(TextField), findsNothing);
     });
   });
 }

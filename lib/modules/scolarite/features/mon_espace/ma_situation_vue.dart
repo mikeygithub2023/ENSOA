@@ -13,12 +13,15 @@
 //
 // Ce que l'élève voit ici, et la raison de chaque ligne :
 //
-//  - **Mon avancement** : combien de cours et d'exercices sont à sa
-//    disposition, combien de devoirs il a remis, combien lui restent. Des
-//    faits dénombrables.
 //  - **Mon assiduité** : ses absences et ses permissions, avec leurs dates.
 //    Il doit pouvoir vérifier ce qui est porté à son compte.
 //  - **Ma fiche** : ce qui l'identifie et le situe dans l'école.
+//
+// « Mon avancement » était ici, et vit maintenant dans le tableau de bord :
+// un élève qui veut savoir où il en est ouvre l'accueil, il ne va pas le
+// chercher derrière sa fiche. Les compteurs sont calculés une seule fois,
+// dans `orientations.dart`, pour que les deux écrans ne puissent pas donner
+// deux chiffres différents.
 //
 // **Ce qui en est délibérément absent**, et qu'il faut rétablir sciemment si
 // l'école le décide — chaque rubrique est une section à ajouter ici :
@@ -44,7 +47,6 @@ import 'package:sig_ensoa/core/theme.dart' hide AlertLevel, AlertLevelColor;
 import '../../models/absence.dart';
 import '../../models/apprenant.dart';
 import '../../models/classe.dart';
-import '../../models/cours.dart';
 import '../../models/division.dart';
 import '../../models/permission.dart';
 import '../../shared/widgets/common.dart';
@@ -52,10 +54,8 @@ import '../../shared/widgets/ligne_cartes.dart';
 import '../apprenants/providers/absences_providers.dart';
 import '../apprenants/providers/apprenants_providers.dart';
 import '../apprenants/providers/permissions_providers.dart';
-import '../cours/providers/cours_providers.dart';
 import '../matieres/providers/matieres_providers.dart';
-import 'data/espace_eleve_repository.dart';
-import 'providers/espace_eleve_providers.dart';
+import 'widgets_eleve.dart';
 
 final _dateFmt = DateFormat('dd/MM/yyyy');
 
@@ -67,90 +67,45 @@ class MaSituationVue extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final classeId = apprenant.classeId;
-    final ressources = classeId == null
-        ? const AsyncValue<List<Cours>>.data(<Cours>[])
-        : ref.watch(coursByClasseProvider(classeId));
-    final compositions = ref.watch(mesCompositionsProvider);
     final absences = ref.watch(absencesByApprenantProvider(apprenant.id));
     final permissions = ref.watch(permissionsByApprenantProvider(apprenant.id));
 
-    final toutes = ressources.value ?? const <Cours>[];
-    final devoirs = toutes.where((r) => r.type == TypeRessource.devoir);
-    final remis = (compositions.value ?? const <MaComposition>[])
-        .where((c) => c.remise)
-        .map((c) => c.devoirId)
-        .toSet();
-
     final listeAbsences = absences.value ?? const <Absence>[];
     final listePermissions = permissions.value ?? const <Permission>[];
+    final nonJustifiees = listeAbsences.where((a) => !a.justifiee).length;
 
     return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
       children: [
-        const SectionHeader(title: 'Mon avancement'),
-        const SizedBox(height: 4),
-        Text(
-          'Ce qui est à votre disposition, et ce que vous avez rendu. '
-          'Vos notes ne paraissent pas ici : la correction revient à vos '
-          'instructeurs.',
-          style: TextStyle(fontSize: 13, color: AppColors.inkMuted),
-        ),
-        const SizedBox(height: 12),
-        LigneCartes(
-          cartes: [
-            _Compteur(
-              libelle: 'Cours',
-              valeur: toutes
-                  .where((r) => r.type == TypeRessource.cours)
-                  .length,
-              icone: Icons.menu_book_rounded,
-            ),
-            _Compteur(
-              libelle: "Exercices d'application",
-              valeur: toutes
-                  .where((r) => r.type == TypeRessource.exercice)
-                  .length,
-              icone: Icons.assignment_turned_in_outlined,
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        LigneCartes(
-          cartes: [
-            _Compteur(
-              libelle: 'Devoirs remis',
-              valeur: devoirs.where((d) => remis.contains(d.id)).length,
-              icone: Icons.task_alt_rounded,
-              couleur: AppColors.success,
-            ),
-            _Compteur(
-              libelle: 'Devoirs à rendre',
-              valeur: devoirs.where((d) => !remis.contains(d.id)).length,
-              icone: Icons.pending_actions_rounded,
-              couleur: AppColors.warning,
-            ),
-          ],
-        ),
-        const SizedBox(height: 24),
-        const SectionHeader(title: 'Mon assiduité'),
-        const SizedBox(height: 4),
+        const TitreSection(titre: 'Mon assiduité'),
         Text(
           'Ce qui est porté à votre compte. Une erreur se signale au bureau '
           'de la scolarité, qui seul peut la corriger.',
-          style: TextStyle(fontSize: 13, color: AppColors.inkMuted),
+          style: TextStyle(
+            fontSize: 12.5,
+            height: 1.35,
+            color: AppColors.inkMuted,
+          ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         LigneCartes(
           cartes: [
-            _Compteur(
+            CarteStat(
               libelle: 'Absences',
               valeur: listeAbsences.length,
               icone: Icons.event_busy_rounded,
+              teinte: nonJustifiees == 0
+                  ? AppColors.blueDeep
+                  : AppColors.danger,
+              appoint: nonJustifiees > 0
+                  ? 'dont $nonJustifiees non justifiée(s)'
+                  : 'toutes justifiées',
             ),
-            _Compteur(
+            CarteStat(
               libelle: 'Permissions',
               valeur: listePermissions.length,
               icone: Icons.flight_takeoff_rounded,
+              teinte: AppColors.blueDeep,
             ),
           ],
         ),
@@ -187,17 +142,19 @@ class MaSituationVue extends ConsumerWidget {
             ],
           ),
         ],
-        const SizedBox(height: 24),
-        const SectionHeader(title: 'Ma fiche'),
-        const SizedBox(height: 4),
+        const SizedBox(height: 22),
+        const TitreSection(titre: 'Ma fiche'),
         Text(
-          'Ce qui vous identifie et vous situe dans l\'école. '
+          'Ce qui vous identifie et vous situe dans l’école. '
           'Une correction se demande au bureau de la scolarité.',
-          style: TextStyle(fontSize: 13, color: AppColors.inkMuted),
+          style: TextStyle(
+            fontSize: 12.5,
+            height: 1.35,
+            color: AppColors.inkMuted,
+          ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         _Fiche(apprenant: apprenant),
-        const SizedBox(height: 24),
       ],
     );
   }
@@ -467,53 +424,6 @@ class _ListeFaits extends StatelessWidget {
                   ],
                 ),
               ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Compteur
-// ---------------------------------------------------------------------------
-
-class _Compteur extends StatelessWidget {
-  const _Compteur({
-    required this.libelle,
-    required this.valeur,
-    required this.icone,
-    this.couleur = AppColors.navy,
-  });
-
-  final String libelle;
-  final int valeur;
-  final IconData icone;
-  final Color couleur;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icone, size: 20, color: couleur),
-            const SizedBox(height: 10),
-            Text(
-              '$valeur',
-              style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.w800,
-                color: couleur,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              libelle,
-              style: TextStyle(fontSize: 12, color: AppColors.inkMuted),
-            ),
           ],
         ),
       ),

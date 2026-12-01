@@ -33,7 +33,6 @@ import 'package:sig_ensoa/modules/scolarite/features/mon_espace/mon_espace_scree
 import 'package:sig_ensoa/modules/scolarite/models/cours.dart';
 
 import 'supabase_client.dart';
-import 'theme.dart';
 
 final routeurEleveProvider = Provider<GoRouter>((ref) {
   final rafraichisseur = _Rafraichisseur(ref);
@@ -72,10 +71,13 @@ final routeurEleveProvider = Provider<GoRouter>((ref) {
         path: '/changer-mot-de-passe',
         builder: (context, state) => const ChangerMotDePasseScreen(),
       ),
+      // L'écran porte son propre cadre : bandeau, contenu, barre des cinq
+      // rubriques. Il est le même objet dans les deux applications, donc le
+      // routeur n'a rien à poser autour de lui — et ce qu'il poserait ici
+      // manquerait à l'ERP des cadres.
       GoRoute(
         path: AdressesEspaceEleve.espace,
-        builder: (context, state) =>
-            const _CadreEleve(child: MonEspaceScreen()),
+        builder: (context, state) => const MonEspaceScreen(),
       ),
       // La composition est hors du cadre, en plein écran et sans retour
       // apparent : une fois le chronomètre lancé, l'élève compose. Le sujet
@@ -89,47 +91,6 @@ final routeurEleveProvider = Provider<GoRouter>((ref) {
     ],
   );
 });
-
-/// Le cadre de l'application élève : un titre, et la place pour le contenu.
-///
-/// Pas de menu latéral, pas de barre de navigation, pas de bouton de retour :
-/// il n'y a qu'un seul endroit où aller. Ce qui tient lieu de navigation,
-/// c'est le `SegmentedButton` des trois rubriques, à l'intérieur de l'écran.
-class _CadreEleve extends ConsumerWidget {
-  const _CadreEleve({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final profil = ref.watch(profilCourantProvider).value;
-
-    return Scaffold(
-      backgroundColor: AppColors.canvas,
-      appBar: AppBar(
-        title: const Text('Espace Élève'),
-        actions: [
-          if (profil != null)
-            Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: Center(
-                child: Text(
-                  profil.nomComplet,
-                  style: const TextStyle(fontSize: 13),
-                ),
-              ),
-            ),
-          IconButton(
-            icon: const Icon(Icons.logout_rounded),
-            tooltip: 'Se déconnecter',
-            onPressed: () => supabase.auth.signOut(),
-          ),
-        ],
-      ),
-      body: Padding(padding: const EdgeInsets.all(16), child: child),
-    );
-  }
-}
 
 class _Rafraichisseur extends ChangeNotifier {
   _Rafraichisseur(Ref ref) {
