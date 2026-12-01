@@ -106,6 +106,17 @@ class _EspacesElevesScreenState extends ConsumerState<EspacesElevesScreen> {
                   'sur ${resultats.length} apprenant(s).',
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
+                if (creer && traites > 0) ...[
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Chacun se connecte avec son numéro de téléphone, '
+                    'identifiant et mot de passe. L\'application lui fera '
+                    'choisir un autre mot de passe avant de lui montrer quoi '
+                    'que ce soit — et tant qu\'il ne l\'a pas fait, son espace '
+                    'reste vide, même pour qui connaîtrait son numéro.',
+                    style: TextStyle(fontSize: 13, color: AppColors.inkMuted),
+                  ),
+                ],
                 if (ignores.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   Text(
@@ -202,7 +213,8 @@ class _EspacesElevesScreenState extends ConsumerState<EspacesElevesScreen> {
         const Text(
           'Un espace élève n\'est ouvert que par vous. L\'élève se connecte '
           'avec son numéro de téléphone, qui lui sert aussi de mot de passe '
-          'à la première connexion.',
+          'à la première connexion — et il doit en choisir un autre avant '
+          'de voir quoi que ce soit : ses camarades connaissent son numéro.',
           style: TextStyle(color: AppColors.inkMuted, fontSize: 13),
         ),
         const SizedBox(height: 16),
@@ -304,7 +316,29 @@ class _EspacesElevesScreenState extends ConsumerState<EspacesElevesScreen> {
   }
 }
 
-class _ListeApprenants extends ConsumerWidget {
+/// Ce que la liste montre.
+///
+/// Une promotion compte une centaine d'apprenants, et le compteur disait
+/// « 1 espace ouvert sur 103 » sans donner le moyen de trouver lequel : il
+/// fallait faire défiler cent fiches en cherchant une pastille verte.
+/// L'administrateur qui vient d'ouvrir un espace veut le revoir, et celui
+/// qui prépare une rentrée veut la liste de ce qui reste à ouvrir.
+enum _Filtre {
+  tous('Tous'),
+  ouverts('Espaces ouverts'),
+  fermes('Sans espace');
+
+  const _Filtre(this.libelle);
+  final String libelle;
+
+  bool retient(Apprenant a) => switch (this) {
+    _Filtre.tous => true,
+    _Filtre.ouverts => a.profileId != null,
+    _Filtre.fermes => a.profileId == null,
+  };
+}
+
+class _ListeApprenants extends ConsumerStatefulWidget {
   const _ListeApprenants({
     required this.apprenantsAsync,
     required this.selection,
@@ -326,7 +360,17 @@ class _ListeApprenants extends ConsumerWidget {
   final VoidCallback onFermerSelection;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_ListeApprenants> createState() => _ListeApprenantsState();
+}
+
+class _ListeApprenantsState extends ConsumerState<_ListeApprenants> {
+  _Filtre _filtre = _Filtre.tous;
+
+  @override
+  Widget build(BuildContext context) {
+    final apprenantsAsync = widget.apprenantsAsync;
+    final selection = widget.selection;
+    final enCours = widget.enCours;
     return apprenantsAsync.when(
       data: (apprenants) {
         if (apprenants.isEmpty) {
@@ -336,6 +380,7 @@ class _ListeApprenants extends ConsumerWidget {
           );
         }
         final ouverts = apprenants.where((a) => a.profileId != null).length;
+        final montres = apprenants.where(_filtre.retient).toList();
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -356,7 +401,7 @@ class _ListeApprenants extends ConsumerWidget {
                 ),
                 if (selection.isEmpty) ...[
                   OutlinedButton.icon(
-                    onPressed: enCours ? null : onFermerClasse,
+                    onPressed: enCours ? null : widget.onFermerClasse,
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppColors.danger,
                       side: const BorderSide(color: AppColors.danger),
@@ -366,13 +411,13 @@ class _ListeApprenants extends ConsumerWidget {
                   ),
                   const SizedBox(width: 8),
                   FilledButton.icon(
-                    onPressed: enCours ? null : onOuvrirClasse,
+                    onPressed: enCours ? null : widget.onOuvrirClasse,
                     icon: const Icon(Icons.key_outlined, size: 18),
                     label: const Text('Ouvrir toute la classe'),
                   ),
                 ] else ...[
                   OutlinedButton.icon(
-                    onPressed: enCours ? null : onFermerSelection,
+                    onPressed: enCours ? null : widget.onFermerSelection,
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppColors.danger,
                       side: const BorderSide(color: AppColors.danger),
@@ -382,25 +427,56 @@ class _ListeApprenants extends ConsumerWidget {
                   ),
                   const SizedBox(width: 8),
                   FilledButton.icon(
-                    onPressed: enCours ? null : onOuvrirSelection,
+                    onPressed: enCours ? null : widget.onOuvrirSelection,
                     icon: const Icon(Icons.key_outlined, size: 18),
                     label: const Text('Ouvrir la sélection'),
                   ),
                 ],
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
+            // Les pastilles portent leur effectif : sans lui, « Espaces
+            // ouverts » qui ne rend rien laisse croire à une panne de
+            // chargement plutôt qu'à une promotion dont aucun espace n'est
+            // encore ouvert.
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final filtre in _Filtre.values)
+                  FilterChipPill(
+                    label:
+                        '${filtre.libelle} '
+                        '(${apprenants.where(filtre.retient).length})',
+                    selected: _filtre == filtre,
+                    onTap: () => setState(() => _filtre = filtre),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
             Expanded(
-              child: ListView.separated(
-                itemCount: apprenants.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 8),
-                itemBuilder: (context, index) => _ApprenantTile(
-                  apprenant: apprenants[index],
-                  coche: selection.contains(apprenants[index].id),
-                  onSelection: (coche) =>
-                      onSelection(apprenants[index].id, coche),
-                ),
-              ),
+              child: montres.isEmpty
+                  ? EmptyState(
+                      message: switch (_filtre) {
+                        _Filtre.ouverts =>
+                          'Aucun espace ouvert dans cette promotion ou ce '
+                              'stage. Ouvrez-en un ci-dessus.',
+                        _Filtre.fermes =>
+                          'Tous les espaces sont ouverts.',
+                        _Filtre.tous => 'Aucun apprenant.',
+                      },
+                      icon: Icons.filter_alt_outlined,
+                    )
+                  : ListView.separated(
+                      itemCount: montres.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (context, index) => _ApprenantTile(
+                        apprenant: montres[index],
+                        coche: selection.contains(montres[index].id),
+                        onSelection: (coche) =>
+                            widget.onSelection(montres[index].id, coche),
+                      ),
+                    ),
             ),
           ],
         );
