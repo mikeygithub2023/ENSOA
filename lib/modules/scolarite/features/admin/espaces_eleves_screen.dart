@@ -59,11 +59,32 @@ class _EspacesElevesScreenState extends ConsumerState<EspacesElevesScreen> {
               classeId: classeId,
               apprenantIds: apprenantIds,
             );
+      // TOUTES les listes qui ont pu servir à afficher ces apprenants, et
+      // pas seulement celle qu'on devine.
+      //
+      // `apprenantsByPromotionProvider` manquait, et c'est précisément celle
+      // que cet écran utilise quand on choisit une promotion — le cas
+      // ordinaire. Un espace fermé continuait donc d'afficher la pastille
+      // verte « Espace ouvert ». L'administrateur rappuyait sur « Fermer »,
+      // et s'entendait répondre « Aucun espace ouvert » par un serveur qui
+      // avait raison. Deux écrans de la même application se contredisaient,
+      // sans qu'aucun des deux soit en faute : l'un était périmé.
       ref.invalidate(apprenantsListProvider);
       if (classeId != null) {
         ref.invalidate(apprenantsByClasseProvider(classeId));
       }
+      final promotion = _promotionFilter;
+      if (promotion != null) {
+        ref.invalidate(apprenantsByPromotionProvider(promotion));
+      }
+      final stage = _stageFilter;
+      if (stage != null) {
+        ref.invalidate(apprenantsByClasseProvider(stage));
+      }
       ref.invalidate(profilesListProvider);
+      // Fermer un espace peut faire naître ou disparaître un compte sans
+      // fiche : l'alerte du haut doit se recompter aussi.
+      ref.invalidate(comptesElevesOrphelinsProvider);
       setState(_selection.clear);
       if (!mounted) return;
       await _montrerBilan(resultats, creer: creer);
