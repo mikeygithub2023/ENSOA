@@ -212,12 +212,28 @@ class ImportResult {
   final List<String> failed;
 }
 
+/// L'accès aux fiches d'apprenants.
+///
+/// ⚠ TOUTE REQUÊTE QUI REND UNE LISTE DOIT ÊTRE TRIÉE. Sans `.order()`,
+/// PostgreSQL rend les lignes dans l'ordre où il les trouve sur le disque :
+/// arbitraire, et surtout INSTABLE — une ligne modifiée est réécrite
+/// ailleurs et change de place. Le 2026-12-01, l'écran des espaces élèves
+/// affichait OHOUSSOU, OKIE, SADIA, KONE, puis le reste par ordre
+/// alphabétique : les quatre premières fiches avaient été touchées
+/// récemment. Chercher un nom dans 103 lignes devenait impossible.
+///
+/// Le tri porte sur `nom` PUIS `prenom` : sans le second, les homonymes —
+/// BAMBA ABOUDRAMANE et BAMBA MARIAM — s'ordonnent au hasard entre eux, et
+/// se réordonnent d'un chargement à l'autre.
+///
+/// `test/listes_triees_test.dart` garde cette règle.
 class ApprenantsRepository {
   Future<List<Apprenant>> fetchAll() async {
     final rows = await scolarite
         .from('apprenants')
         .select()
-        .order('nom', ascending: true);
+        .order('nom', ascending: true)
+        .order('prenom', ascending: true);
     return rows.map(Apprenant.fromJson).toList();
   }
 
@@ -228,7 +244,9 @@ class ApprenantsRepository {
     final rows = await scolarite
         .from('apprenants')
         .select()
-        .eq('classe_id', classeId);
+        .eq('classe_id', classeId)
+        .order('nom', ascending: true)
+        .order('prenom', ascending: true);
     return rows.map(Apprenant.fromJson).toList();
   }
 
@@ -244,7 +262,9 @@ class ApprenantsRepository {
     final rows = await scolarite
         .from('apprenants')
         .select('*, classes!inner(promotion_id)')
-        .eq('classes.promotion_id', promotionId);
+        .eq('classes.promotion_id', promotionId)
+        .order('nom', ascending: true)
+        .order('prenom', ascending: true);
     return rows.map(Apprenant.fromJson).toList();
   }
 
@@ -255,7 +275,9 @@ class ApprenantsRepository {
     final rows = await scolarite
         .from('apprenants')
         .select()
-        .eq('division_id', divisionId);
+        .eq('division_id', divisionId)
+        .order('nom', ascending: true)
+        .order('prenom', ascending: true);
     return rows.map(Apprenant.fromJson).toList();
   }
 

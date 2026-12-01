@@ -192,9 +192,11 @@ class SouteStocksNotifier extends Notifier<List<SouteStock>> {
     final rows = await logistique
         .from('soute_type_stock')
         .select(_selectSouteStockAvecRepartition);
-    state = (rows as List)
-        .map((r) => _souteStockFromRow(r as Map<String, dynamic>))
-        .toList();
+    state =
+        (rows as List)
+            .map((r) => _souteStockFromRow(r as Map<String, dynamic>))
+            .toList()
+          ..sort(parRepartition);
     ref.read(chargementProvider.notifier).marquerCharge('soute_stocks');
   }
 
@@ -205,6 +207,26 @@ class SouteStocksNotifier extends Notifier<List<SouteStock>> {
   /// Elle naît avec la soute, par un déclencheur de la base : une soute
   /// sans elle serait une soute où l'on ne peut rien déposer.
   static const activitesOrdinaires = 'Activités Ordinaires';
+
+  /// L'ordre de lecture d'une soute : « Activités Ordinaires » en tête, le
+  /// reste par ordre alphabétique.
+  ///
+  /// C'est ce qui vient d'arriver et attend d'être réparti, puis ce qui est
+  /// déjà affecté. La règle vivait dans `soutesRegroupeesProvider` seul ;
+  /// elle est remontée ici pour que TOUS ceux qui lisent ces lignes en
+  /// bénéficient — la liste déroulante des répartitions, dans le formulaire
+  /// de distribution, les rendait dans l'ordre de la base, c'est-à-dire
+  /// aucun, et il changeait d'un rafraîchissement à l'autre.
+  ///
+  /// Elle ne se délègue pas au serveur : « en tête » n'est pas une colonne.
+  static int parRepartition(SouteStock a, SouteStock b) {
+    final aAccueil = a.repartitionLibelle == activitesOrdinaires;
+    final bAccueil = b.repartitionLibelle == activitesOrdinaires;
+    if (aAccueil != bAccueil) return aAccueil ? -1 : 1;
+    return a.repartitionLibelle.toLowerCase().compareTo(
+      b.repartitionLibelle.toLowerCase(),
+    );
+  }
 
   /// La ligne de stock où déposer le carburant reçu par cette soute.
   ///
@@ -349,22 +371,10 @@ final soutesRegroupeesProvider = Provider<List<SouteAvecRepartitions>>((ref) {
   final soutes = ref.watch(soutesProvider);
   final stocks = ref.watch(souteStocksProvider);
 
-  /// « Activités Ordinaires » en tête, le reste par ordre alphabétique.
-  ///
-  /// C'est la lecture naturelle d'une soute : ce qui vient d'arriver et
-  /// attend d'être réparti, puis ce qui est déjà affecté. Sans tri, l'ordre
-  /// était celui que la base renvoyait — c'est-à-dire aucun, et il changeait
-  /// d'un rafraîchissement à l'autre.
-  int rang(SouteStock a, SouteStock b) {
-    final aAccueil =
-        a.repartitionLibelle == SouteStocksNotifier.activitesOrdinaires;
-    final bAccueil =
-        b.repartitionLibelle == SouteStocksNotifier.activitesOrdinaires;
-    if (aAccueil != bAccueil) return aAccueil ? -1 : 1;
-    return a.repartitionLibelle.toLowerCase().compareTo(
-      b.repartitionLibelle.toLowerCase(),
-    );
-  }
+  // L'ordre est celui de `SouteStocksNotifier.parRepartition`, désormais
+  // déjà appliqué à la source. On le réapplique ici parce que le filtrage
+  // ci-dessous reconstruit des listes : les garder triées coûte un tri sur
+  // quelques lignes et ne dépend plus de l'ordre d'arrivée.
 
   return [
     for (final soute in soutes)
@@ -377,7 +387,7 @@ final soutesRegroupeesProvider = Provider<List<SouteAvecRepartitions>>((ref) {
             stocks
                 .where((s) => s.souteId == soute.id && !s.repartitionSupprimee)
                 .toList()
-              ..sort(rang),
+              ..sort(SouteStocksNotifier.parRepartition),
       ),
   ];
 });

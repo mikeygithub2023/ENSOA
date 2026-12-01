@@ -72,10 +72,15 @@ class VehiculesNotifier extends Notifier<List<Vehicule>> {
   }
 
   Future<void> refresh() async {
+    // Par immatriculation : c'est ce que la fiche porte en tête, et ce
+    // qu'on cherche des yeux. Sans tri, PostgreSQL rend les lignes dans
+    // l'ordre du disque — arbitraire, et qui change dès qu'un véhicule est
+    // modifié. Aucun écran ne reclasse cette liste ensuite.
     final rows = await logistique
         .from('vehicule')
         .select(_selectVehiculeAvecReferentiel)
-        .eq('supprime', false);
+        .eq('supprime', false)
+        .order('immatriculation', ascending: true);
     state = (rows as List)
         .map((r) => _vehiculeFromRow(r as Map<String, dynamic>))
         .toList();
@@ -366,7 +371,12 @@ class TypesVehiculeRefNotifier extends Notifier<List<TypeVehiculeRef>> {
         id: row['id'].toString(),
         label: '$marque $modele — ${row['type']}',
       );
-    }).toList();
+    }).toList()
+    // Trié ici et non par le serveur : l'étiquette se compose de trois
+    // tables — marque, modèle, type —, et un `.order('type')` classerait
+    // la liste déroulante autrement que ce qu'elle montre. On trie sur ce
+    // que l'utilisateur lit.
+    ..sort((a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()));
   }
 
   /// Crée (ou réutilise s'ils existent déjà) la chaîne marque → modèle →

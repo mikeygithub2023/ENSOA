@@ -76,7 +76,14 @@ class UsersNotifier extends Notifier<List<AppUser>> {
   }
 
   Future<void> refresh() async {
-    final rows = await socle.from('profiles').select();
+    // `nom_complet` est une colonne engendrée par la base à partir de
+    // prénom + nom : c'est exactement ce que l'écran affiche, donc le bon
+    // critère. Sans tri, la liste des comptes se réordonnait à chaque
+    // modification, et aucun écran ne la reclasse.
+    final rows = await socle
+        .from('profiles')
+        .select()
+        .order('nom_complet', ascending: true);
     state = (rows as List)
         .map((r) => _appUserFromRow(r as Map<String, dynamic>))
         .toList();
