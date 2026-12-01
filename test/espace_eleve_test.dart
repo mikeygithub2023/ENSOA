@@ -1,0 +1,540 @@
+// L'espace élève, éprouvé là où il peut mentir.
+//
+// Trois choses peuvent se perdre en silence dans cet écran, et chacune a sa
+// section ici :
+//
+//  1. **L'ordre du sujet.** Le serveur sert à chaque élève un ordre qui lui
+//     est propre. Il suffit d'un tri de confort côté application — sur
+//     l'énoncé, sur l'identifiant, ou d'un simple « l'ordre d'arrivée fera
+//     l'affaire » — pour annuler tout le dispositif sans qu'aucune erreur ne
+//     paraisse. On fixe donc l'ordre ici.
+//
+//  2. **La pile d'un devoir.** Un devoir remis qui reparaît « à rendre »
+//     envoie l'élève recomposer ce que le serveur refusera ; un devoir
+//     seulement ouvert qui passerait pour remis le priverait de le finir.
+//
+//  3. **La note.** L'école a tranché : l'élève ne voit aucun chiffre tiré de
+//     ses notes. Ce n'est pas une porte fermée par la RLS — la base la lui
+//     laisserait lire — mais une décision d'affichage, et une décision
+//     d'affichage se défait d'une ligne. On la tient donc par des épreuves.
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:sig_ensoa/modules/scolarite/features/mon_espace/composer_devoir_screen.dart';
+import 'package:sig_ensoa/modules/scolarite/features/mon_espace/data/espace_eleve_repository.dart';
+import 'package:sig_ensoa/modules/scolarite/features/mon_espace/providers/espace_eleve_providers.dart';
+import 'package:sig_ensoa/modules/scolarite/features/mon_espace/ma_situation_vue.dart';
+import 'package:sig_ensoa/modules/scolarite/models/apprenant.dart';
+import 'package:sig_ensoa/modules/scolarite/models/cours.dart';
+
+/// Une ligne telle que `scolarite.qcm_sujet` la rend.
+Map<String, dynamic> ligne({
+  required String question,
+  required int rangQuestion,
+  required String proposition,
+  required int rangProposition,
+  String? enonce,
+  String? texte,
+}) => {
+  'question_id': question,
+  'question_ordre': rangQuestion,
+  'enonce': enonce ?? 'Énoncé de $question',
+  'proposition_id': proposition,
+  'proposition_ordre': rangProposition,
+  'texte': texte ?? 'Texte de $proposition',
+};
+
+Cours devoir({String id = 'd1', int? dureeMinutes}) => Cours(
+  id: id,
+  divisionId: 'div',
+  classeId: 'cl',
+  type: TypeRessource.devoir,
+  titre: 'Topographie — contrôle',
+  createdAt: DateTime(2026, 11, 30),
+  dureeMinutes: dureeMinutes,
+);
+
+/// Un dépôt qui ne parle à personne : il rend ce qu'on lui a mis.
+class _DepotFactice extends EspaceEleveRepository {
+  _DepotFactice({
+    required this.questions,
+    this.secondesRestantes,
+    this.echoueALOuverture,
+  });
+
+  final List<QuestionSujet> questions;
+  final int? secondesRestantes;
+  final String? echoueALOuverture;
+
+  int ouvertures = 0;
+  List<String>? remises;
+
+  @override
+  Future<OuvertureDevoir> commencer(String devoirId) async {
+    ouvertures++;
+    final message = echoueALOuverture;
+    if (message != null) throw Exception(message);
+    return OuvertureDevoir(
+      demarreA: DateTime(2026, 11, 30, 8),
+      secondesRestantes: secondesRestantes,
+    );
+  }
+
+  @override
+  Future<List<QuestionSujet>> sujet(String devoirId) async => questions;
+
+  @override
+  Future<void> remettre(
+    String devoirId,
+    Iterable<String> propositions,
+  ) async {
+    remises = propositions.toList();
+  }
+
+  @override
+  Future<List<MaComposition>> mesCompositions() async => const [];
+}
+
+Future<void> ouvrirLaComposition(
+  WidgetTester tester,
+  EspaceEleveRepository depot, {
+  Cours? sujet,
+}) async {
+  tester.view.physicalSize = const Size(1400, 1800);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        espaceEleveRepositoryProvider.overrideWithValue(depot),
+      ],
+      child: MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.all(12),
+            child: ComposerDevoirScreen(devoir: sujet ?? devoir()),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
+  await tester.pump();
+}
+
+void main() {
+  // -------------------------------------------------------------------------
+  group("l'ordre du sujet, tel que le serveur l'a servi", () {
+    test('les questions suivent leur rang, pas leur ordre d’arrivée', () {
+      // Le transport rend les lignes dans le désordre : c'est le cas normal
+      // d'un JSON qui a traversé un regroupement côté serveur.
+      final questions = questionsDuSujet([
+        ligne(question: 'q3', rangQuestion: 2, proposition: 'p1',
+            rangProposition: 0),
+        ligne(question: 'q1', rangQuestion: 0, proposition: 'p2',
+            rangProposition: 0),
+        ligne(question: 'q2', rangQuestion: 1, proposition: 'p3',
+            rangProposition: 0),
+      ]);
+      expect(questions.map((q) => q.id).toList(), ['q1', 'q2', 'q3']);
+    });
+
+    test('les propositions suivent leur rang dans la question', () {
+      final questions = questionsDuSujet([
+        ligne(question: 'q1', rangQuestion: 0, proposition: 'c',
+            rangProposition: 2, texte: 'troisième'),
+        ligne(question: 'q1', rangQuestion: 0, proposition: 'a',
+            rangProposition: 0, texte: 'première'),
+        ligne(question: 'q1', rangQuestion: 0, proposition: 'b',
+            rangProposition: 1, texte: 'deuxième'),
+      ]);
+      expect(
+        questions.single.propositions.map((p) => p.texte).toList(),
+        ['première', 'deuxième', 'troisième'],
+      );
+    });
+
+    // Le cœur du dispositif : deux élèves reçoivent les MÊMES questions dans
+    // des ordres différents, et l'application doit rendre les deux ordres,
+    // non un ordre canonique.
+    test('deux élèves gardent chacun leur ordre', () {
+      List<String> ordreDe(Map<String, int> rangs) => questionsDuSujet([
+        for (final entree in rangs.entries)
+          ligne(
+            question: entree.key,
+            rangQuestion: entree.value,
+            proposition: 'p-${entree.key}',
+            rangProposition: 0,
+          ),
+      ]).map((q) => q.id).toList();
+
+      final premier = ordreDe({'qA': 0, 'qB': 1, 'qC': 2});
+      final second = ordreDe({'qA': 2, 'qB': 0, 'qC': 1});
+
+      expect(premier, ['qA', 'qB', 'qC']);
+      expect(second, ['qB', 'qC', 'qA']);
+      expect(premier, isNot(second));
+    });
+
+    test('rien ne se perd ni ne se double au regroupement', () {
+      final questions = questionsDuSujet([
+        for (var q = 0; q < 10; q++)
+          for (var p = 0; p < 4; p++)
+            ligne(
+              question: 'q$q',
+              rangQuestion: q,
+              proposition: 'q$q-p$p',
+              rangProposition: p,
+            ),
+      ]);
+      expect(questions.length, 10);
+      expect(
+        questions.expand((q) => q.propositions).map((p) => p.id).toSet().length,
+        40,
+      );
+    });
+
+    test('une liste vide rend un sujet vide, sans lever', () {
+      expect(questionsDuSujet(const []), isEmpty);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  group('la pile où tombe un devoir', () {
+    ({List<String> aRendre, List<String> remis}) piles(
+      List<String> devoirs,
+      List<MaComposition> compositions,
+    ) {
+      final r = repartirDevoirs(
+        devoirs,
+        compositions,
+        identifiant: (d) => d,
+      );
+      return (aRendre: r.aRendre, remis: r.remis);
+    }
+
+    test('sans composition, tout est à rendre', () {
+      final r = piles(['d1', 'd2'], const []);
+      expect(r.aRendre, ['d1', 'd2']);
+      expect(r.remis, isEmpty);
+    });
+
+    test('une copie remise quitte la pile « à rendre »', () {
+      final r = piles(['d1', 'd2'], [
+        MaComposition(devoirId: 'd1', remisLe: DateTime(2026, 11, 30)),
+      ]);
+      expect(r.aRendre, ['d2']);
+      expect(r.remis, ['d1']);
+    });
+
+    // Le cas qui coûte cher : l'élève a ouvert le sujet puis perdu le réseau.
+    // Sa copie existe côté serveur, mais elle n'est pas remise — et son
+    // chronomètre court toujours. Il doit pouvoir la reprendre.
+    test('une composition ouverte mais non remise reste à rendre', () {
+      final r = piles(['d1'], const [MaComposition(devoirId: 'd1')]);
+      expect(r.aRendre, ['d1']);
+      expect(r.remis, isEmpty);
+    });
+
+    test("la composition d'un autre devoir ne déplace rien", () {
+      final r = piles(['d1'], [
+        MaComposition(devoirId: 'autre', remisLe: DateTime(2026, 11, 30)),
+      ]);
+      expect(r.aRendre, ['d1']);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  group('le compte à rebours', () {
+    test('s’écrit en minutes, et en heures au-delà de soixante', () {
+      expect(compteARebours(0), '00:00');
+      expect(compteARebours(59), '00:59');
+      expect(compteARebours(600), '10:00');
+      expect(compteARebours(3600), '1:00:00');
+      expect(compteARebours(5400), '1:30:00');
+    });
+
+    test('ne descend jamais sous zéro', () {
+      expect(compteARebours(-10), '00:00');
+    });
+
+    test('ses seuils disent quand il faut remettre', () {
+      expect(urgenceDuTemps(600), UrgenceTemps.large);
+      expect(urgenceDuTemps(301), UrgenceTemps.large);
+      expect(urgenceDuTemps(300), UrgenceTemps.bientot);
+      expect(urgenceDuTemps(61), UrgenceTemps.bientot);
+      expect(urgenceDuTemps(60), UrgenceTemps.imminent);
+      expect(urgenceDuTemps(0), UrgenceTemps.imminent);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  group("l'écran de composition", () {
+    List<QuestionSujet> deuxQuestions() => const [
+      QuestionSujet(
+        id: 'q1',
+        enonce: 'Première question servie',
+        propositions: [
+          PropositionSujet(id: 'p1', texte: 'Proposition A'),
+          PropositionSujet(id: 'p2', texte: 'Proposition B'),
+        ],
+      ),
+      QuestionSujet(
+        id: 'q2',
+        enonce: 'Seconde question servie',
+        propositions: [
+          PropositionSujet(id: 'p3', texte: 'Proposition C'),
+          PropositionSujet(id: 'p4', texte: 'Proposition D'),
+        ],
+      ),
+    ];
+
+    testWidgets('le sujet se présente dans l’ordre reçu', (tester) async {
+      await ouvrirLaComposition(
+        tester,
+        _DepotFactice(questions: deuxQuestions()),
+      );
+
+      final premiere = tester.getTopLeft(find.text('Première question servie'));
+      final seconde = tester.getTopLeft(find.text('Seconde question servie'));
+      expect(
+        premiere.dy,
+        lessThan(seconde.dy),
+        reason: "la question servie en premier doit s'afficher en premier",
+      );
+    });
+
+    // Le chronomètre est armé AVANT que le sujet ne soit servi : sans quoi
+    // l'élève gagnerait le temps du chargement.
+    testWidgets('le sujet ne paraît qu’après l’ouverture du chronomètre', (
+      tester,
+    ) async {
+      final depot = _DepotFactice(
+        questions: deuxQuestions(),
+        secondesRestantes: 120,
+      );
+      await ouvrirLaComposition(tester, depot);
+      expect(depot.ouvertures, 1);
+      expect(find.text('02:00'), findsOneWidget);
+    });
+
+    testWidgets('un devoir sans durée ne montre aucune horloge', (
+      tester,
+    ) async {
+      await ouvrirLaComposition(
+        tester,
+        _DepotFactice(questions: deuxQuestions()),
+      );
+      expect(find.byIcon(Icons.timer_outlined), findsNothing);
+    });
+
+    testWidgets('le refus du serveur se dit à l’élève, tel quel', (
+      tester,
+    ) async {
+      await ouvrirLaComposition(
+        tester,
+        _DepotFactice(
+          questions: const [],
+          echoueALOuverture: 'Vous avez déjà composé ce devoir.',
+        ),
+      );
+      await tester.pump();
+      expect(
+        find.textContaining('déjà composé'),
+        findsOneWidget,
+        reason: "le message du serveur vaut mieux qu'un « erreur »",
+      );
+    });
+
+    // Le temps écoulé ne doit pas laisser l'élève devant un écran mort : ce
+    // qui est coché part, plutôt que tout se perdre.
+    testWidgets('à zéro, la copie part d’elle-même', (tester) async {
+      final depot = _DepotFactice(
+        questions: deuxQuestions(),
+        secondesRestantes: 2,
+      );
+      await ouvrirLaComposition(tester, depot);
+
+      await tester.tap(find.text('Proposition B'));
+      await tester.pump();
+
+      await tester.pump(const Duration(seconds: 1));
+      expect(depot.remises, isNull, reason: 'il reste du temps');
+
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        depot.remises,
+        ['p2'],
+        reason: 'la copie doit partir avec ce qui était coché',
+      );
+    });
+
+    // LA décision de l'école : aucun chiffre tiré des notes, nulle part.
+    testWidgets('après la remise, aucune note ne paraît', (tester) async {
+      final depot = _DepotFactice(questions: deuxQuestions());
+      await ouvrirLaComposition(tester, depot);
+
+      await tester.tap(find.text('Proposition A'));
+      await tester.pump();
+      await tester.tap(find.text('Remettre la copie'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Remettre'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Copie remise'), findsOneWidget);
+
+      // Rien qui ressemble à une note : ni « /14 », ni « points », ni un
+      // chiffre isolé. On balaie tout le texte affiché.
+      final textes = tester
+          .widgetList<Text>(find.byType(Text))
+          .map((t) => t.data ?? '')
+          .join(' ');
+      for (final interdit in ['note', 'Note', 'point', '/', 'barème']) {
+        expect(
+          textes.contains(interdit),
+          isFalse,
+          reason: '« $interdit » ne doit pas paraître après une remise : '
+              'texte affiché = $textes',
+        );
+      }
+    });
+
+    testWidgets('la copie ne part qu’une fois la confirmation donnée', (
+      tester,
+    ) async {
+      final depot = _DepotFactice(questions: deuxQuestions());
+      await ouvrirLaComposition(tester, depot);
+
+      await tester.tap(find.text('Remettre la copie'));
+      await tester.pumpAndSettle();
+      expect(depot.remises, isNull);
+
+      await tester.tap(find.text('Continuer à composer'));
+      await tester.pumpAndSettle();
+      expect(depot.remises, isNull);
+    });
+
+    testWidgets('la confirmation dit combien de questions restent vides', (
+      tester,
+    ) async {
+      await ouvrirLaComposition(
+        tester,
+        _DepotFactice(questions: deuxQuestions()),
+      );
+      await tester.tap(find.text('Proposition A'));
+      await tester.pump();
+      await tester.tap(find.text('Remettre la copie'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('1 question(s) sur 2 sont encore sans réponse'),
+        findsOneWidget,
+      );
+    });
+  });
+  // -------------------------------------------------------------------------
+  // La fiche, vue par l'élève lui-même.
+  //
+  // « Ma situation » ne réemploie plus `ApprenantDetailView` : cette fiche-là
+  // importe les boîtes de dialogue des cadres, qui entraient alors dans le
+  // binaire de l'élève. La vue de l'élève est désormais à elle, et c'est
+  // précisément ce qui doit s'éprouver — car une vue à soi se laisse enrichir
+  // sans qu'on y pense, et c'est par là qu'une note reviendrait.
+  //
+  // On monte la vue entière plutôt que d'interroger un drapeau : c'est
+  // l'affichage qui compte, et un `if` mal placé ne se voit pas autrement.
+  group('ce que l’élève voit de lui-même', () {
+    const eleve = Apprenant(
+      id: 'app-1',
+      divisionId: 'div-dfi',
+      type: ApprenantType.eleve,
+      matricule: '37-0412',
+      nom: 'KOUAME',
+      prenom: 'Yao',
+      statut: ApprenantStatut.actif,
+      classeId: 'phase-fcb',
+      promotionId: 'promo-37',
+    );
+
+    Future<void> monter(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1400, 2600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(body: MaSituationVue(apprenant: eleve)),
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    testWidgets('ses rubriques sont là, et elles portent des faits', (
+      tester,
+    ) async {
+      await monter(tester);
+      expect(find.text('Mon avancement'), findsOneWidget);
+      expect(find.text('Mon assiduité'), findsOneWidget);
+      expect(find.text('Ma fiche'), findsOneWidget);
+      expect(find.text('KOUAME Yao'), findsOneWidget);
+      expect(find.text('37-0412'), findsOneWidget);
+    });
+
+    // L'épreuve qui compte. Chacun de ces intitulés est une section de la
+    // fiche des cadres : si l'un reparaît ici, c'est qu'on a réemployé cette
+    // fiche, ou recopié une de ses sections sans se le demander.
+    testWidgets('aucun jugement, aucune note, aucune donnée de santé', (
+      tester,
+    ) async {
+      await monter(tester);
+      for (final interdit in [
+        'Notes',
+        'Statistiques personnelles',
+        'Contrôle continu',
+        'Examen',
+        'Appréciations',
+        'Locaux disciplinaires',
+        'Consultations médicales',
+        'Antécédents médicaux',
+        'Filiation',
+        'Solde et régie',
+        'Dossier de pension',
+        'Décorations',
+        'Mouvements',
+        'Observations',
+      ]) {
+        expect(
+          find.text(interdit),
+          findsNothing,
+          reason: '« $interdit » n’a pas à paraître dans l’espace de l’élève',
+        );
+      }
+    });
+
+    // La garde : rien d'écrivable. Un bouton d'action trahirait un copier-
+    // coller depuis la fiche des cadres, où ils sont nombreux.
+    testWidgets('rien ne s’y modifie', (tester) async {
+      await monter(tester);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.byType(ElevatedButton), findsNothing);
+      expect(find.byIcon(Icons.edit_outlined), findsNothing);
+      expect(find.byIcon(Icons.delete_outline), findsNothing);
+    });
+
+    // Un champ que l'école ne renseigne pas ne doit pas laisser un tiret :
+    // une fiche criblée de vides donne l'impression d'un dossier mal tenu.
+    testWidgets('un champ vide ne laisse pas de trace', (tester) async {
+      await monter(tester);
+      expect(find.text('Téléphone'), findsNothing);
+      expect(find.text('Courriel'), findsNothing);
+      expect(find.text('Matricule'), findsOneWidget);
+    });
+  });
+}

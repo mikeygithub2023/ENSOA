@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Ce qui distingue l'application de l'encadrement, déclaré en ressources.
+
+  POURQUOI DES FICHIERS ET NON `resValue(...)` DANS build.gradle.kts : AGP 9
+  désactive cette fonction par défaut, et une construction échoue alors sur
+  « Product Flavor contains custom resource values, but the feature is
+  disabled ». On pourrait la rallumer d'une ligne ; des vrais fichiers de
+  ressources ne dépendent d'aucun drapeau, et se lisent sans Gradle.
+
+  La fusion des ressources fait primer la déclinaison sur `main`. Le pendant
+  de ce fichier est android/app/src/eleve/res/values/declinaison.xml : les
+  deux doivent déclarer les MÊMES noms, sans quoi la construction de l'une
+  échouera sur une ressource introuvable.
+-->
+<resources>
+    <!-- Le nom sous l'icône, et dans la liste des applications. -->
+    <string name="app_label">SIG ENSOA</string>
+
+    <!--
+      Les captures d'écran restent ouvertes ici, et c'est un choix : un cadre
+      doit pouvoir photographier une anomalie pour la signaler. La décision de
+      l'école portait sur la version élève.
+
+      Pour la retourner, passer à `true` — et savoir que cela retirera aussi
+      ce moyen de signalement. Voir MainActivity.kt, qui lit ce booléen.
+    -->
+    <bool name="ecran_protege">false</bool>
+</resources>

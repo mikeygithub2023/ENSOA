@@ -158,7 +158,11 @@ const elementsNav = <ElementNav>[
     libelle: 'Cours',
     icone: Icons.school_rounded,
     section: SectionNav.instruction,
-    permissions: {Permission.gererCours, Permission.suivreCours},
+    // `suivreCours` en est retiré : l'élève a son propre écran, « Mon
+    // espace », où ses cours lui sont présentés comme ils le concernent —
+    // et non la rubrique de dépôt de l'instructeur, qu'il ouvrait jusqu'ici
+    // pour y trouver des boutons sans effet pour lui.
+    permissions: {Permission.gererCours},
     masqueeSi: {Permission.administrerPlateforme},
   ),
   ElementNav(

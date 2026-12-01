@@ -13,6 +13,7 @@ import '../features/shell/nav_items.dart';
 import '../modules/logistique/data/models/armement.dart';
 import '../modules/logistique/data/models/oa.dart';
 import '../modules/logistique/data/models/vehicule.dart';
+import '../modules/scolarite/models/cours.dart';
 import '../modules/logistique/features/armament/armament_screen.dart';
 import '../modules/logistique/features/armament/weapon_detail_screen.dart';
 import '../modules/logistique/features/audit/audit_screen.dart';
@@ -30,7 +31,9 @@ import '../modules/scolarite/features/apprenants/apprenants_list_screen.dart';
 import '../modules/scolarite/features/apprenants/bureaux.dart';
 import '../modules/scolarite/features/apprenants/apprenant_detail_screen.dart';
 import '../modules/scolarite/features/apprenants/controle_detail_screen.dart';
-import '../modules/scolarite/features/apprenants/mon_profil_screen.dart';
+import '../modules/scolarite/features/mon_espace/composer_devoir_screen.dart';
+import '../modules/scolarite/features/mon_espace/adresses.dart';
+import '../modules/scolarite/features/mon_espace/mon_espace_screen.dart';
 import '../modules/scolarite/features/bulletins/bulletins_screen.dart';
 import '../modules/scolarite/features/consultations/consultations_screen.dart';
 import '../modules/scolarite/features/cours/cours_screen.dart';
@@ -86,7 +89,7 @@ final _ecransPortes = <String, Widget Function()>{
   '/scolarite/visites-medicales': () => const VisitesMedicalesScreen(),
   '/scolarite/pharmacie': () => const MedicamentsScreen(),
   '/scolarite/depenses': () => const DepensesScreen(),
-  '/scolarite/mon-espace': () => const MonProfilScreen(),
+  AdressesEspaceEleve.espace: () => const MonEspaceScreen(),
 
   // Soutien technique
   // Le regroupement des trois dashboards (garage, carburant, armurerie) sous
@@ -177,6 +180,13 @@ final routeurProvider = Provider<GoRouter>((ref) {
             path: '/scolarite/apprenants/:id',
             builder: (context, state) =>
                 ApprenantDetailScreen(apprenantId: state.pathParameters['id']!),
+          ),
+          // La composition d'un devoir : plein écran, hors du menu. Elle
+          // reçoit le devoir par `extra` — on vient toujours de la liste.
+          GoRoute(
+            path: AdressesEspaceEleve.devoir,
+            builder: (context, state) =>
+                ComposerDevoirScreen(devoir: state.extra as Cours),
           ),
           GoRoute(
             path: '/scolarite/visites-medicales/:id',
