@@ -18,6 +18,22 @@ enum RoleScolarite {
   commandantBrigade,
   eleveStagiaire,
   medecin,
+
+  /// Le rôle PAR DÉFAUT de `socle.profiles`, posé par le déclencheur
+  /// `handle_new_user` à chaque création de compte — et qui manquait ici.
+  ///
+  /// Son absence ne laissait pas un trou : elle envoyait ces comptes dans le
+  /// repli de `appRoleFromString`, qui les faisait passer pour des élèves.
+  /// Dix cadres de l'école ont ainsi porté les permissions d'un élève —
+  /// « Adjudant ABBAS », « Capitaine TIA » —, et l'écran des espaces élèves
+  /// proposait de les effacer comme des comptes orphelins. Constaté le
+  /// 2026-12-01.
+  ///
+  /// **Il n'ouvre rien.** Ce n'est pas un oubli : un compte resté sur la
+  /// valeur par défaut n'a reçu aucun poste, et l'école doit lui en nommer un
+  /// depuis « Comptes du personnel ». Lui donner des droits en attendant
+  /// reviendrait à décider à sa place de ce qu'il peut faire.
+  instructeur,
 }
 
 const _valeursScolarite = {
@@ -27,6 +43,7 @@ const _valeursScolarite = {
   RoleScolarite.commandantBrigade: 'commandant_brigade',
   RoleScolarite.eleveStagiaire: 'eleve_stagiaire',
   RoleScolarite.medecin: 'medecin',
+  RoleScolarite.instructeur: 'instructeur',
 };
 
 extension RoleScolariteDb on RoleScolarite {
@@ -39,6 +56,7 @@ extension RoleScolariteDb on RoleScolarite {
     RoleScolarite.commandantBrigade => 'Commandant de brigade',
     RoleScolarite.eleveStagiaire => 'Élève / Stagiaire',
     RoleScolarite.medecin => 'Médecin',
+    RoleScolarite.instructeur => 'Instructeur (sans poste attribué)',
   };
 }
 
@@ -205,6 +223,11 @@ const _permissionsScolarite = <RoleScolarite, Set<Permission>>{
     Permission.gererPharmacie,
     Permission.gererDepensesSante,
   },
+  // Aucune. Voir la déclaration du rôle : un compte resté sur la valeur par
+  // défaut attend qu'on lui nomme un poste. Surtout pas `suivreCours` ni
+  // `voirSonEspaceEleve` — c'est précisément ce qu'il fallait lui retirer.
+  // `<Permission>{}` et non `{}`, qui serait une Map vide.
+  RoleScolarite.instructeur: <Permission>{},
 };
 
 // Le tableau de bord n'est plus le même pour tous.

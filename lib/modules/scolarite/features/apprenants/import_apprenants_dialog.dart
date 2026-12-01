@@ -13,6 +13,7 @@ import '../../models/division.dart';
 import '../../shared/widgets/common.dart';
 import 'data/apprenants_repository.dart';
 import 'grade_defaults.dart';
+import 'import_valeurs.dart';
 import 'providers/apprenants_providers.dart';
 
 class _TemplateColumn {
@@ -34,7 +35,13 @@ class _TemplateColumn {
 /// La colonne Grade n'existe que pour un stage : pour une classe (élève),
 /// le grade est déduit automatiquement de la classe (voir
 /// `grade_defaults.dart`), donc pas besoin de la faire saisir.
-List<_TemplateColumn> _templateColumnsFor(ClasseType type) {
+/// Les colonnes attendues, dans l'ordre.
+///
+/// [type] nul désigne le personnel de l'école : il ne suit aucune phase, et
+/// son classeur n'est pas le nôtre mais celui de la DORH — voir
+/// [_colonnesEtatNominatif].
+List<_TemplateColumn> _templateColumnsFor(ClasseType? type) {
+  if (type == null) return _colonnesEtatNominatif();
   const matricule = _TemplateColumn(
     'matricule',
     'Matricule',
@@ -70,7 +77,88 @@ List<_TemplateColumn> _templateColumnsFor(ClasseType type) {
     'Texte libre',
     'Abidjan',
   );
-  return type == ClasseType.stage
+  // Ce que la fiche signalétique porte en plus de l'état civil. Tout y est
+  // facultatif : ces colonnes se sont ajoutées à la suite des précédentes,
+  // si bien qu'un fichier écrit pour l'ancien modèle reste lisible — il
+  // s'arrête simplement plus tôt.
+  const situationMatrimoniale = _TemplateColumn(
+    'situation_matrimoniale',
+    'Situation matrimoniale',
+    'Célibataire, Marié(e), Divorcé(e), Veuf(ve)',
+    'Célibataire',
+  );
+  const nombreEnfants = _TemplateColumn(
+    'nombre_enfants',
+    'Enfant(s)',
+    'Nombre',
+    '0',
+  );
+  const nomPere = _TemplateColumn(
+    'nom_pere',
+    'Nom et prénoms du père',
+    'Texte libre',
+    'KOUAME Yao',
+  );
+  const nomMere = _TemplateColumn(
+    'nom_mere',
+    'Nom et prénoms de la mère',
+    'Texte libre',
+    'ADJOUA Ama',
+  );
+  const email = _TemplateColumn(
+    'email',
+    'E-mail',
+    'Texte libre',
+    'yao.kouame@exemple.ci',
+  );
+  const groupeSanguin = _TemplateColumn(
+    'groupe_sanguin',
+    'Groupe sanguin',
+    'A+, A-, B+, B-, AB+, AB-, O+, O-',
+    'O+',
+  );
+  // En centimètres, mais « 1,73 m » se laisse lire aussi : les fiches de
+  // l'école sont écrites des deux façons.
+  const taille = _TemplateColumn('taille_cm', 'Taille (cm)', 'Nombre', '173');
+  const poids = _TemplateColumn('poids_kg', 'Poids (kg)', 'Nombre', '68');
+  const urgenceNom = _TemplateColumn(
+    'urgence_nom',
+    'Personne à prévenir',
+    'Texte libre',
+    'KOUAME Akissi',
+  );
+  const urgenceLien = _TemplateColumn(
+    'urgence_lien',
+    'Lien de parenté',
+    'Texte libre',
+    'Mère',
+  );
+  const urgenceContact = _TemplateColumn(
+    'urgence_contact',
+    'Téléphone à prévenir',
+    'Texte libre',
+    '05 00 00 00 00',
+  );
+  // Un seul par ligne : c'est ce que portent les fiches de renseignement.
+  // Un diplôme absent du catalogue s'y ajoute à l'enregistrement.
+  const diplome = _TemplateColumn('diplome', 'Diplôme', 'Texte libre', 'BAC D');
+
+  const fiche = [
+    situationMatrimoniale,
+    nombreEnfants,
+    nomPere,
+    nomMere,
+    email,
+    groupeSanguin,
+    taille,
+    poids,
+    urgenceNom,
+    urgenceLien,
+    urgenceContact,
+    diplome,
+  ];
+
+  return type != ClasseType.phase
       ? [
           matricule,
           grade,
@@ -80,6 +168,7 @@ List<_TemplateColumn> _templateColumnsFor(ClasseType type) {
           telephone,
           dateNaissance,
           lieuNaissance,
+          ...fiche,
         ]
       : [
           matricule,
@@ -89,13 +178,134 @@ List<_TemplateColumn> _templateColumnsFor(ClasseType type) {
           telephone,
           dateNaissance,
           lieuNaissance,
+          ...fiche,
         ];
 }
+
+/// L'état nominatif du personnel, colonne pour colonne, dans l'ordre où la
+/// Direction des Ressources Humaines l'écrit.
+///
+/// Les autres imports suivent un modèle à nous, que l'on télécharge et que
+/// l'on remplit. Celui-ci ne pouvait pas : l'école reçoit et renvoie à la
+/// DORH un état nominatif de trente colonnes, tenu à jour par d'autres
+/// mains, et demander qu'on le recopie dans un autre ordre aurait voulu
+/// dire qu'il ne serait jamais importé. C'est donc notre modèle qui épouse
+/// le sien — on choisit le fichier reçu, tel quel.
+///
+/// Quatre colonnes ne sont pas reprises : le numéro d'ordre, l'âge et la
+/// durée en unité se calculent (et la troisième portait #VALUE! dans le
+/// classeur reçu), la division est celle d'où l'import est lancé. Elles
+/// gardent leur place, puisque les lignes se lisent par position.
+///
+/// « NOM ET PRENOMS » ne tient qu'une colonne : le nom du père la départage
+/// (voir [couperNomEtPrenoms]).
+List<_TemplateColumn> _colonnesEtatNominatif() => const [
+  _TemplateColumn('ignore_numero', 'N°', 'Non reprise', '1'),
+  _TemplateColumn('categorie', 'CAT', 'OFF, SOF ou MDR', 'SOF'),
+  _TemplateColumn('code_grade', 'CD GR', 'Nombre', '7'),
+  _TemplateColumn('grade', 'GRADE', 'Texte libre', 'ADT'),
+  _TemplateColumn(
+    'nom_et_prenoms',
+    'NOM ET PRENOMS',
+    'Obligatoire, nom puis prénoms',
+    'KOUAME KOUASSI CELESTIN',
+  ),
+  _TemplateColumn(
+    'matricule',
+    'MATRICULE',
+    'Unique ; à défaut, le mécano identifie',
+    '001 93 0044',
+  ),
+  _TemplateColumn('numero_mecano', 'MECANO', 'Unique', '32914'),
+  _TemplateColumn(
+    'date_debut_service',
+    'DEBUT SERVICE',
+    'JJ/MM/AAAA',
+    '01/10/1993',
+  ),
+  _TemplateColumn(
+    'date_nomination',
+    'DATE NOMINATION',
+    'JJ/MM/AAAA',
+    '01/01/2021',
+  ),
+  _TemplateColumn('sexe', 'SEXE', 'M ou F', 'M'),
+  _TemplateColumn('nombre_enfants', 'ENF', 'Nombre', '2'),
+  _TemplateColumn(
+    'situation_matrimoniale',
+    'SITUATION',
+    'CEL, M, CCB, D ou V',
+    'M',
+  ),
+  _TemplateColumn(
+    'date_naissance',
+    'DATE DE NAISSANCE',
+    'JJ/MM/AAAA',
+    '25/12/1975',
+  ),
+  _TemplateColumn('ignore_age', 'AGE', 'Non reprise', '51'),
+  _TemplateColumn('date_retraite', 'DATE RETRAITE', 'JJ/MM/AAAA', '01/01/2031'),
+  _TemplateColumn('nom_pere', 'NOM PERE', 'Texte libre', 'KOUAME KOUAKOU'),
+  _TemplateColumn('nom_mere', 'NOM MERE', 'Texte libre', 'GOSSE BLA'),
+  _TemplateColumn(
+    'unite',
+    'DIVISION',
+    'ENSOA, ou l\'unité d\'un reversé',
+    'ENSOA',
+  ),
+  _TemplateColumn(
+    'ignore_duree',
+    'DUREE EN UNITE',
+    'Non reprise',
+    '3 ans1 mois',
+  ),
+  _TemplateColumn(
+    'position_statutaire',
+    'POSITION',
+    'Texte libre',
+    'PERSONNEL AU SERVICE',
+  ),
+  _TemplateColumn(
+    'service_affectation',
+    'SERVICES',
+    'Texte libre',
+    'CCAS/ENSOA',
+  ),
+  _TemplateColumn(
+    'emploi_tenu',
+    'EMPLOI TENU',
+    'Texte libre',
+    'CHEF DE SECTION',
+  ),
+  _TemplateColumn(
+    'diplome_militaire',
+    'DIPLÔME MILITAIRE',
+    'Texte libre',
+    'BA1 INF',
+  ),
+  _TemplateColumn(
+    'diplome_militaire_obtenu_le',
+    'DATE D\'OBTENTION',
+    'JJ/MM/AAAA',
+    '16/08/2022',
+  ),
+  _TemplateColumn('diplome_civil', 'DIPLÔME CIVIL', 'Texte libre', 'BAC A2'),
+  _TemplateColumn('domaine', 'DOMAINE', 'Texte libre', 'OMT-INF'),
+  _TemplateColumn('regie_dorh', 'REGIE DORH', 'Texte libre', 'CECF'),
+  _TemplateColumn('regie_solde', 'REGIE SOLDE', 'Texte libre', 'TERRE'),
+  _TemplateColumn(
+    'matricule_solde',
+    'MATRICULE SOLDE',
+    'Texte libre',
+    '00193000044',
+  ),
+  _TemplateColumn('observations', 'OBS', 'Texte libre', ''),
+];
 
 Future<void> showImportApprenantsDialog(
   BuildContext context, {
   required Division division,
-  required Classe classe,
+  required Classe? classe,
 }) {
   return showDialog<void>(
     context: context,
@@ -140,7 +350,10 @@ class _ImportApprenantsDialog extends ConsumerStatefulWidget {
   const _ImportApprenantsDialog({required this.division, required this.classe});
 
   final Division division;
-  final Classe classe;
+
+  /// Nulle pour le personnel de l'école : la Division de Commandement et
+  /// Logistique n'a ni phase ni stage où verser les lignes du classeur.
+  final Classe? classe;
 
   @override
   ConsumerState<_ImportApprenantsDialog> createState() =>
@@ -159,7 +372,7 @@ class _ImportApprenantsDialogState
   int get _errorCount => (_rows?.length ?? 0) - _validCount;
 
   List<_TemplateColumn> get _templateColumns =>
-      _templateColumnsFor(widget.classe.type);
+      _templateColumnsFor(widget.classe?.type);
 
   int _idx(String key) => _templateColumns.indexWhere((c) => c.key == key);
 
@@ -246,7 +459,16 @@ class _ImportApprenantsDialogState
       });
     } catch (e) {
       setState(() {
-        _parseError = 'Fichier invalide : ${messageErreur(e)}';
+        // Le lecteur de classeurs est pointilleux : un fichier écrit par un
+        // autre outil qu'Excel peut le dérouter, et son message — « Null
+        // check operator used on a null value » — ne dit rien à personne.
+        // On ajoute donc ce qui remet presque toujours d'aplomb : rouvrir
+        // le fichier dans Excel et l'y enregistrer à nouveau.
+        _parseError =
+            'Fichier illisible : ${messageErreur(e)}\n'
+            'Si ce classeur vient d\'un autre outil qu\'Excel, ouvrez-le '
+            'dans Excel et enregistrez-le à nouveau au format .xlsx, puis '
+            'réessayez.';
         _loading = false;
       });
     }
@@ -255,16 +477,29 @@ class _ImportApprenantsDialogState
   List<String> _validateRow(List<String> values) {
     final errors = <String>[];
 
-    if (widget.classe.type == ClasseType.stage &&
-        values[_idx('matricule')].trim().isEmpty) {
-      errors.add('Matricule manquant');
-    }
-    if (values[_idx('nom')].trim().isEmpty) errors.add('Nom manquant');
-    if (values[_idx('prenoms')].trim().isEmpty) {
-      errors.add('Prénoms manquants');
+    // L'élève peut n'avoir pas encore de matricule : il le reçoit à
+    // l'incorporation. Le stagiaire et le militaire de l'école en ont un
+    // depuis longtemps, et c'est par lui qu'on les retrouve — sauf quand
+    // l'état nominatif l'a oublié : le numéro mécanographique identifie
+    // alors tout aussi sûrement, et refuser la ligne ferait perdre un
+    // militaire pour une case vide.
+    final sansMatricule = _champ(values, 'matricule').trim().isEmpty;
+    final sansMecano = _champ(values, 'numero_mecano').trim().isEmpty;
+    if (widget.classe?.type != ClasseType.phase &&
+        sansMatricule &&
+        sansMecano) {
+      errors.add(
+        widget.classe == null
+            ? 'Matricule et mécano manquants'
+            : 'Matricule manquant',
+      );
     }
 
-    final dateNaissance = values[_idx('date_naissance')].trim();
+    final identite = _nomEtPrenoms(values);
+    if (identite.nom.isEmpty) errors.add('Nom manquant');
+    if (identite.prenoms.isEmpty) errors.add('Prénoms manquants');
+
+    final dateNaissance = _champ(values, 'date_naissance').trim();
     if (dateNaissance.isNotEmpty && !_isValidDate(dateNaissance)) {
       errors.add('Date de naissance invalide (attendu JJ/MM/AAAA)');
     }
@@ -296,19 +531,6 @@ class _ImportApprenantsDialogState
   String? _emptyToNull(String value) =>
       value.trim().isEmpty ? null : value.trim();
 
-  /// Le sexe attendu est « M » ou « F ». On accepte les formes courantes
-  /// — « m », « Masculin », « H », « Homme », « f », « Féminin » — parce
-  /// qu'un fichier vient rarement normalisé, et on laisse vide plutôt que
-  /// de trancher devant une valeur qu'on ne comprend pas : mieux vaut une
-  /// fiche à compléter qu'un barème appliqué au mauvais sexe.
-  String? _parseSexe(String value) {
-    final v = value.trim().toLowerCase();
-    if (v.isEmpty) return null;
-    if (v.startsWith('m') || v.startsWith('h')) return 'M';
-    if (v.startsWith('f')) return 'F';
-    return null;
-  }
-
   /// Retire tous les espaces du matricule (pas seulement en début/fin) pour
   /// que la recherche par matricule ne dépende pas de la façon dont il a
   /// été saisi dans le fichier Excel.
@@ -317,22 +539,99 @@ class _ImportApprenantsDialogState
     return stripped.isEmpty ? null : stripped;
   }
 
+  /// Une colonne ajoutée après coup peut manquer d'un fichier écrit pour
+  /// l'ancien modèle, et le modèle du personnel n'a pas les mêmes colonnes
+  /// que celui des élèves : on rend alors une cellule vide plutôt que de
+  /// sortir du tableau.
+  String _champ(List<String> values, String cle) {
+    final index = _idx(cle);
+    if (index < 0 || index >= values.length) return '';
+    return values[index];
+  }
+
+  String _valeur(_ImportRow row, String cle) => _champ(row.values, cle);
+
+  /// Le nom et les prénoms, d'où que le classeur les tienne.
+  ///
+  /// Le modèle des élèves a deux colonnes ; l'état nominatif du personnel
+  /// n'en a qu'une, que le nom du père départage.
+  ({String nom, String prenoms}) _nomEtPrenoms(List<String> values) {
+    final ensemble = _champ(values, 'nom_et_prenoms').trim();
+    if (ensemble.isEmpty) {
+      return (
+        nom: _champ(values, 'nom').trim(),
+        prenoms: _champ(values, 'prenoms').trim(),
+      );
+    }
+    return couperNomEtPrenoms(ensemble, _champ(values, 'nom_pere'));
+  }
+
   ApprenantDraft _draftFromRow(_ImportRow row) {
-    final isEleve = widget.classe.type == ClasseType.phase;
+    final classe = widget.classe;
+    final isEleve = classe?.type == ClasseType.phase;
+    final identite = _nomEtPrenoms(row.values);
     return ApprenantDraft(
       divisionId: widget.division.id,
-      classeId: widget.classe.id,
-      type: isEleve ? 'eleve' : 'stagiaire',
-      matricule: _normalizeMatricule(row.values[_idx('matricule')]),
-      nom: row.values[_idx('nom')].trim(),
-      prenom: row.values[_idx('prenoms')].trim(),
+      classeId: classe?.id,
+      type: switch (classe?.type) {
+        ClasseType.phase => 'eleve',
+        ClasseType.stage => 'stagiaire',
+        null => 'personnel',
+      },
+      matricule: _normalizeMatricule(_valeur(row, 'matricule')),
+      nom: identite.nom,
+      prenom: identite.prenoms,
       grade: isEleve
-          ? defaultGradeForClasse(widget.classe.nom)
-          : _emptyToNull(row.values[_idx('grade')]),
-      sexe: _parseSexe(row.values[_idx('sexe')]),
-      telephone: _emptyToNull(row.values[_idx('telephone')]),
-      dateNaissance: _parseDate(row.values[_idx('date_naissance')]),
-      lieuNaissance: _emptyToNull(row.values[_idx('lieu_naissance')]),
+          ? defaultGradeForClasse(
+              classe!.nom,
+              divisionCode: widget.division.code,
+            )
+          : _emptyToNull(_valeur(row, 'grade')),
+      sexe: sexeDepuisCellule(_valeur(row, 'sexe')),
+      telephone: _emptyToNull(_valeur(row, 'telephone')),
+      dateNaissance: _parseDate(_valeur(row, 'date_naissance')),
+      lieuNaissance: _emptyToNull(_valeur(row, 'lieu_naissance')),
+      situationMatrimoniale: situationDepuisCellule(
+        _valeur(row, 'situation_matrimoniale'),
+      ),
+      nombreEnfants: entierDepuisCellule(_valeur(row, 'nombre_enfants')),
+      nomPere: _emptyToNull(_valeur(row, 'nom_pere')),
+      nomMere: _emptyToNull(_valeur(row, 'nom_mere')),
+      email: _emptyToNull(_valeur(row, 'email')),
+      groupeSanguin: groupeSanguinDepuisCellule(_valeur(row, 'groupe_sanguin')),
+      tailleCm: tailleDepuisCellule(_valeur(row, 'taille_cm')),
+      poidsKg: premierNombre(_valeur(row, 'poids_kg')),
+      urgenceNom: _emptyToNull(_valeur(row, 'urgence_nom')),
+      urgenceLien: _emptyToNull(_valeur(row, 'urgence_lien')),
+      urgenceContact: _emptyToNull(_valeur(row, 'urgence_contact')),
+      diplomes: [?_emptyToNull(_valeur(row, 'diplome'))],
+      // L'état nominatif : vide pour un élève, dont le classeur n'a pas ces
+      // colonnes, et c'est bien ainsi — il n'a pas encore d'état nominatif.
+      categorie: _emptyToNull(_valeur(row, 'categorie')),
+      codeGrade: entierDepuisCellule(_valeur(row, 'code_grade')),
+      numeroMecano: _normalizeMatricule(_valeur(row, 'numero_mecano')),
+      dateDebutService: _parseDate(_valeur(row, 'date_debut_service')),
+      dateNomination: _parseDate(_valeur(row, 'date_nomination')),
+      dateRetraite: _parseDate(_valeur(row, 'date_retraite')),
+      positionStatutaire: _emptyToNull(_valeur(row, 'position_statutaire')),
+      serviceAffectation: _emptyToNull(_valeur(row, 'service_affectation')),
+      emploiTenu: _emptyToNull(_valeur(row, 'emploi_tenu')),
+      diplomeMilitaire: _emptyToNull(_valeur(row, 'diplome_militaire')),
+      diplomeMilitaireObtenuLe: _parseDate(
+        _valeur(row, 'diplome_militaire_obtenu_le'),
+      ),
+      diplomeCivil: _emptyToNull(_valeur(row, 'diplome_civil')),
+      domaine: _emptyToNull(_valeur(row, 'domaine')),
+      regieDorh: _emptyToNull(_valeur(row, 'regie_dorh')),
+      regieSolde: _emptyToNull(_valeur(row, 'regie_solde')),
+      matriculeSolde: _normalizeMatricule(_valeur(row, 'matricule_solde')),
+      // L'état nominatif dit l'unité de chacun : un militaire qu'il porte
+      // dans une autre unité que l'école y a été reversé.
+      unite: _emptyToNull(_valeur(row, 'unite'))?.toUpperCase(),
+      statut: estReverse(_valeur(row, 'unite'))
+          ? ApprenantStatut.reverse
+          : ApprenantStatut.actif,
+      observations: _emptyToNull(_valeur(row, 'observations')),
     );
   }
 
@@ -346,10 +645,15 @@ class _ImportApprenantsDialogState
   Future<List<_DuplicateGroup>> _detectDuplicates(
     List<_ImportRow> validRows,
   ) async {
-    final existingApprenants = await ref
-        .read(apprenantsRepositoryProvider)
-        .fetchByClasse(widget.classe.id)
-        .timeout(const Duration(seconds: 20));
+    // Le personnel n'est dans aucune phase : c'est sa division qui le
+    // délimite, et c'est donc elle qu'on relit pour trouver les doublons.
+    final depot = ref.read(apprenantsRepositoryProvider);
+    final classe = widget.classe;
+    final existingApprenants =
+        await (classe == null
+                ? depot.fetchByDivision(widget.division.id)
+                : depot.fetchByClasse(classe.id))
+            .timeout(const Duration(seconds: 20));
 
     final existingByKey = <String, List<Apprenant>>{};
     for (final a in existingApprenants) {
@@ -360,19 +664,13 @@ class _ImportApprenantsDialogState
           .add(a);
     }
 
-    final idxNom = _idx('nom');
-    final idxPrenoms = _idx('prenoms');
-    final idxDateNaissance = _idx('date_naissance');
-
     final rowsByKey = <String, List<_ImportRow>>{};
     for (final row in validRows) {
-      final date = _parseDate(row.values[idxDateNaissance]);
+      final date = _parseDate(_valeur(row, 'date_naissance'));
       if (date == null) continue;
+      final identite = _nomEtPrenoms(row.values);
       rowsByKey
-          .putIfAbsent(
-            _dupKey(row.values[idxNom], row.values[idxPrenoms], date),
-            () => [],
-          )
+          .putIfAbsent(_dupKey(identite.nom, identite.prenoms, date), () => [])
           .add(row);
     }
 
@@ -381,10 +679,12 @@ class _ImportApprenantsDialogState
       final existing = existingByKey[entry.key] ?? const <Apprenant>[];
       if (existing.isEmpty && entry.value.length <= 1) continue;
       final sample = entry.value.first;
+      final identite = _nomEtPrenoms(sample.values);
       groups.add(
         _DuplicateGroup(
           label:
-              '${sample.values[idxNom].trim()} ${sample.values[idxPrenoms].trim()} — ${sample.values[idxDateNaissance].trim()}',
+              '${identite.nom} ${identite.prenoms} — '
+              '${_valeur(sample, 'date_naissance').trim()}',
           existing: existing,
           rows: entry.value,
         ),
@@ -578,7 +878,7 @@ class _ImportApprenantsDialogState
       setState(() => _submitting = false);
       messenger.showSnackBar(
         SnackBar(
-          content: Text('Erreur lors de l\'import : $e'),
+          content: Text('Erreur lors de l\'import : ${messageErreur(e)}'),
           backgroundColor: AppColors.danger,
         ),
       );
@@ -604,9 +904,11 @@ class _ImportApprenantsDialogState
               children: [
                 Expanded(
                   child: Text(
-                    widget.classe.type == ClasseType.phase
-                        ? 'Importer des élèves (Excel)'
-                        : 'Importer des stagiaires (Excel)',
+                    switch (widget.classe?.type) {
+                      ClasseType.phase => 'Importer des élèves (Excel)',
+                      ClasseType.stage => 'Importer des stagiaires (Excel)',
+                      null => 'Importer du personnel (Excel)',
+                    },
                     style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w800,
@@ -812,7 +1114,7 @@ class _ContextBanner extends StatelessWidget {
   const _ContextBanner({required this.division, required this.classe});
 
   final Division division;
-  final Classe classe;
+  final Classe? classe;
 
   @override
   Widget build(BuildContext context) {
@@ -833,7 +1135,9 @@ class _ContextBanner extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              '${classe.type == ClasseType.phase ? "Classe" : "Stage"} : ${classe.nom} · ${division.nom}',
+              classe == null
+                  ? 'Personnel · ${division.nom}'
+                  : '${classe!.type == ClasseType.phase ? "Classe" : "Stage"} : ${classe!.nom} · ${division.nom}',
               style: const TextStyle(
                 fontWeight: FontWeight.w700,
                 color: AppColors.blueDeep,
@@ -853,19 +1157,22 @@ class _ContextBanner extends StatelessWidget {
 class _FormatTable extends StatelessWidget {
   const _FormatTable({required this.classe, required this.onDownloadTemplate});
 
-  final Classe classe;
+  final Classe? classe;
   final VoidCallback onDownloadTemplate;
 
   List<_TemplateColumn> get _templateColumns =>
-      _templateColumnsFor(classe.type);
+      _templateColumnsFor(classe?.type);
 
+  /// Le matricule se dit obligatoire ou non selon la portée — et il n'est
+  /// plus toujours la première colonne : l'état nominatif du personnel
+  /// commence par un numéro d'ordre.
   String _formatFor(int index, _TemplateColumn c) {
-    if (index == 0) {
-      return classe.type == ClasseType.stage
-          ? 'Obligatoire, unique'
-          : 'Optionnel, unique si renseigné';
-    }
-    return c.format;
+    if (c.key != 'matricule') return c.format;
+    return switch (classe?.type) {
+      ClasseType.phase => 'Optionnel, unique si renseigné',
+      ClasseType.stage => 'Obligatoire, unique',
+      null => 'Unique ; à défaut, le mécano identifie',
+    };
   }
 
   @override

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/erreurs.dart';
 import '../../core/postes.dart';
+import '../../modules/scolarite/models/division.dart';
 import '../../modules/scolarite/models/promotion.dart';
 import '../../core/theme.dart';
 import '../../models/profil.dart';
@@ -83,7 +84,7 @@ class _ModifierCompteDialogState extends ConsumerState<ModifierCompteDialog> {
       ref.invalidate(comptesProvider);
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
-      setState(() => _erreur = '$e'.replaceFirst('Exception: ', ''));
+      setState(() => _erreur = messageErreur(e));
     } finally {
       if (mounted) setState(() => _enCours = false);
     }
@@ -95,8 +96,35 @@ class _ModifierCompteDialogState extends ConsumerState<ModifierCompteDialog> {
     final monPoste = moi == null
         ? null
         : posteDepuisRoles(moi.roleScolarite, moi.roleLogistique);
+    // La division de ce compte ne se change pas d'ici : elle décide donc
+    // lequel des deux postes qui portent le rôle `chef_division` on lui
+    // propose. Offrir l'autre laisserait croire qu'on peut déplacer le compte
+    // d'une division à l'autre depuis cette fenêtre.
+    final instruit = divisionInstruit(
+      widget.compte.divisionId,
+      ref.watch(divisionsProvider).value,
+    );
     final postesOuverts = (postesCreables[monPoste] ?? const <Poste>{})
+        .where(
+          (p) => switch (p) {
+            Poste.chefDivision => instruit != false,
+            Poste.divisionCommandementLogistique => instruit == false,
+            _ => true,
+          },
+        )
         .toList();
+
+    // Le poste stocké ne dit que les rôles ; la division dit le reste.
+    final posteAffiche = _poste == Poste.chefDivision && instruit == false
+        ? Poste.divisionCommandementLogistique
+        : _poste;
+
+    // Le titre proposé suit la division de ce compte : commander une
+    // division qui n'instruit personne, c'est tenir le personnel de l'école.
+    final titrePropose = titreDUsage(
+      posteAffiche,
+      divisionInstruit: instruit,
+    );
 
     return AlertDialog(
       scrollable: true,
@@ -111,7 +139,9 @@ class _ModifierCompteDialogState extends ConsumerState<ModifierCompteDialog> {
             children: [
               DropdownButtonFormField<Poste>(
                 isExpanded: true,
-                initialValue: postesOuverts.contains(_poste) ? _poste : null,
+                initialValue: postesOuverts.contains(posteAffiche)
+                    ? posteAffiche
+                    : null,
                 decoration: InputDecoration(
                   labelText: 'Poste',
                   helperText: widget.cestMoi
@@ -211,15 +241,15 @@ class _ModifierCompteDialogState extends ConsumerState<ModifierCompteDialog> {
               ),
               // Le titre d'usage à portée de doigt : c'est par là qu'un
               // compte d'administrateur devient « Commandant de l'école ».
-              if (titreDUsage(_poste) != null) ...[
+              if (titrePropose != null) ...[
                 const SizedBox(height: 8),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: ActionChip(
                     avatar: const Icon(Icons.military_tech_outlined, size: 16),
-                    label: Text(titreDUsage(_poste)!),
+                    label: Text(titrePropose),
                     onPressed: () =>
-                        setState(() => _titre.text = titreDUsage(_poste)!),
+                        setState(() => _titre.text = titrePropose),
                   ),
                 ),
               ],

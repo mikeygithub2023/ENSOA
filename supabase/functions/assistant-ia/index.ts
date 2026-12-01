@@ -1,16 +1,16 @@
 // Edge Function : assistant-ia
 //
 // L'administrateur pose une question en français sur l'état de l'école ; la
-// fonction rassemble un instantané des données, l'envoie à DeepSeek avec la
+// fonction rassemble un instantané des données, l'envoie au modèle avec la
 // question, et renvoie une réponse structurée — texte, points clés, et le
 // cas échéant un graphique — que l'application affiche telle quelle.
 //
 // Deux partis pris tiennent le reste :
 //
-//   1. La clé DeepSeek ne quitte jamais le serveur. Embarquée dans
+//   1. La clé du modèle ne quitte jamais le serveur. Embarquée dans
 //      l'application, elle serait lisible par quiconque décompresse l'APK
 //      ou observe les échanges réseau, et facturable à l'école par
-//      n'importe qui.
+//      n'importe qui. L'appel lui-même est dans `_shared/claude.ts`.
 //
 //   2. Le modèle reçoit toujours un instantané agrégé, et en plus le
 //      dossier détaillé des seuls apprenants que la question désigne.
@@ -26,20 +26,22 @@
 //      les apprenants nommés dans la question.
 //
 // ⚠ Ces dossiers comprennent des données de santé. Elles sortent de l'école
-// vers un prestataire tiers à chaque question qui nomme quelqu'un. C'est un
-// choix assumé du commandement, pas un effet de bord : quiconque reprend ce
-// code doit le savoir avant de l'étendre.
+// vers un prestataire tiers — Anthropic — à chaque question qui nomme
+// quelqu'un. C'est un choix assumé du commandement, pas un effet de bord :
+// quiconque reprend ce code doit le savoir avant de l'étendre.
 //
 // Réservée à l'administrateur : lui seul a vue sur toute l'école, et cette
 // fonction s'exécute avec la clé de service, donc hors des règles de
 // cloisonnement par division.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { repondreEnJson, statutPour } from "../_shared/claude.ts";
+import { SCHEMA_REPONSE } from "./schema.ts";
+import { servir } from "../_shared/cors.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
-const DEEPSEEK_API_KEY = Deno.env.get("DEEPSEEK_API_KEY");
 
 const adminClient = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
 
@@ -495,17 +497,7 @@ async function rassemblerLogistique() {
   };
 }
 
-const SCHEMA_ATTENDU = `{
-  "reponse": "réponse textuelle claire et concise à la question, en français",
-  "graphique": {
-    "type": "barres" | "camembert" | "aucun",
-    "titre": "titre du graphique",
-    "series": [{"label": "...", "valeur": nombre}]
-  },
-  "points_cles": ["point clé 1", "point clé 2"]
-}`;
-
-Deno.serve(async (req) => {
+servir(async (req) => {
   try {
     if (req.method !== "POST") {
       return jsonResponse({ error: "Méthode non autorisée" }, 405);
@@ -573,13 +565,6 @@ Deno.serve(async (req) => {
       );
     }
 
-    if (!DEEPSEEK_API_KEY) {
-      return jsonResponse({
-        error:
-          "L'assistant n'est pas configuré : la clé DeepSeek manque côté serveur.",
-      }, 503);
-    }
-
     const { question } = await req.json();
     if (!question || typeof question !== "string") {
       return jsonResponse({ error: "Question manquante." }, 400);
@@ -630,44 +615,30 @@ Deno.serve(async (req) => {
           `Ces données-là ne sont pas nominatives : n'invente aucun nom de conducteur ou de détenteur.\n`
         : ``) +
       `Ces informations sont confidentielles : réponds à la question posée, sans en étaler davantage que nécessaire.\n\n` +
-      `Réponds TOUJOURS en JSON strict avec exactement cette forme :\n${SCHEMA_ATTENDU}\n` +
-      `Choisis "aucun" pour le graphique si la question n'appelle pas de représentation visuelle pertinente. ` +
+      `Choisis "aucun" pour le type de graphique si la question n'appelle pas de ` +
+      `représentation visuelle pertinente ; laisse alors le titre vide et la liste ` +
+      `des séries vide. ` +
       `Utilise "camembert" pour une répartition ou une proportion, "barres" pour comparer des catégories.\n\n` +
       `Données actuelles de l'école :\n${JSON.stringify(donnees)}\n\n` +
       `dossiers_nominatifs :\n${JSON.stringify(dossiers)}`;
 
-    const completion = await fetch("https://api.deepseek.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${DEEPSEEK_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "deepseek-chat",
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: question },
-        ],
-        response_format: { type: "json_object" },
-        temperature: 0.3,
-      }),
-    });
-
-    if (!completion.ok) {
+    try {
+      const reponse = await repondreEnJson({
+        consigne: systemPrompt,
+        question,
+        schema: SCHEMA_REPONSE,
+        // Compter des absences, rapprocher deux dossiers, trancher entre un
+        // camembert et des barres : c'est du raisonnement sur des chiffres,
+        // et l'effort le plus bas s'y trompe.
+        effort: "high",
+      });
+      return jsonResponse(reponse);
+    } catch (erreur) {
       return jsonResponse(
-        { error: `Erreur DeepSeek : ${await completion.text()}` },
-        502,
+        { error: erreur instanceof Error ? erreur.message : String(erreur) },
+        statutPour(erreur),
       );
     }
-
-    const resultat = await completion.json();
-    const contenu = resultat.choices?.[0]?.message?.content;
-    if (!contenu) return jsonResponse({ error: "Réponse vide de DeepSeek." }, 502);
-
-    return new Response(contenu, {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    });
   } catch (erreur) {
     return jsonResponse({ error: String(erreur) }, 500);
   }

@@ -1,3 +1,4 @@
+import 'package:sig_ensoa/core/erreurs.dart';
 import 'dart:typed_data';
 
 import 'package:intl/intl.dart';
@@ -16,6 +17,7 @@ class ApprenantDraft {
     required this.divisionId,
     required this.classeId,
     required this.type,
+    this.sectionId,
     required this.nom,
     required this.prenom,
     this.matricule,
@@ -40,6 +42,24 @@ class ApprenantDraft {
     this.groupeSanguin,
     this.qualification,
     this.permisConduire,
+    this.categorie,
+    this.codeGrade,
+    this.numeroMecano,
+    this.dateDebutService,
+    this.dateNomination,
+    this.dateRetraite,
+    this.positionStatutaire,
+    this.serviceAffectation,
+    this.emploiTenu,
+    this.diplomeMilitaire,
+    this.diplomeMilitaireObtenuLe,
+    this.diplomeCivil,
+    this.domaine,
+    this.regieDorh,
+    this.regieSolde,
+    this.matriculeSolde,
+    this.unite,
+    this.observations,
     this.diplomes = const [],
     this.photoBytes,
     this.photoFileName,
@@ -47,8 +67,17 @@ class ApprenantDraft {
   });
 
   final String divisionId;
-  final String classeId;
+
+  /// La phase ou le stage où la fiche est ouverte. Nulle pour le personnel
+  /// de la Division de Commandement et Logistique, qui n'est pas en
+  /// formation — la base refuse d'ailleurs de lui en donner une.
+  final String? classeId;
+
   final String type;
+
+  /// La section de sa promotion, quand la répartition est faite. Sans objet
+  /// pour un stagiaire et pour le personnel.
+  final String? sectionId;
   final String nom;
   final String prenom;
   final String? matricule;
@@ -80,6 +109,32 @@ class ApprenantDraft {
   final String? groupeSanguin;
   final String? qualification;
   final String? permisConduire;
+
+  // --- L'état nominatif ----------------------------------------------------
+  // Les rubriques que la DORH tient d'un militaire. Facultatives comme le
+  // reste : elles se remplissent surtout pour le personnel de l'école, qui
+  // arrive avec son état nominatif.
+  final String? categorie;
+  final int? codeGrade;
+  final String? numeroMecano;
+  final DateTime? dateDebutService;
+  final DateTime? dateNomination;
+  final DateTime? dateRetraite;
+  final String? positionStatutaire;
+  final String? serviceAffectation;
+  final String? emploiTenu;
+  final String? diplomeMilitaire;
+  final DateTime? diplomeMilitaireObtenuLe;
+  final String? diplomeCivil;
+  final String? domaine;
+  final String? regieDorh;
+  final String? regieSolde;
+  final String? matriculeSolde;
+
+  /// L'unité d'appartenance : ENSOA, ou celle d'un militaire reversé.
+  final String? unite;
+  final String? observations;
+
   final List<String> diplomes;
 
   /// Photo choisie mais pas encore envoyée — présente uniquement le temps
@@ -91,10 +146,14 @@ class ApprenantDraft {
   /// nouvelle photo n'est fournie (édition uniquement).
   final bool removePhoto;
 
+  static String? _jour(DateTime? date) =>
+      date == null ? null : DateFormat('yyyy-MM-dd').format(date);
+
   Map<String, dynamic> toInsertJson() {
     return {
       'division_id': divisionId,
       'classe_id': classeId,
+      'section_id': sectionId,
       'type': type,
       'nom': nom,
       'prenom': prenom,
@@ -122,6 +181,24 @@ class ApprenantDraft {
       'groupe_sanguin': groupeSanguin,
       'qualification': qualification,
       'permis_conduire': permisConduire,
+      'categorie': categorie,
+      'code_grade': codeGrade,
+      'numero_mecano': numeroMecano,
+      'date_debut_service': _jour(dateDebutService),
+      'date_nomination': _jour(dateNomination),
+      'date_retraite': _jour(dateRetraite),
+      'position_statutaire': positionStatutaire,
+      'service_affectation': serviceAffectation,
+      'emploi_tenu': emploiTenu,
+      'diplome_militaire': diplomeMilitaire,
+      'diplome_militaire_obtenu_le': _jour(diplomeMilitaireObtenuLe),
+      'diplome_civil': diplomeCivil,
+      'domaine': domaine,
+      'regie_dorh': regieDorh,
+      'regie_solde': regieSolde,
+      'matricule_solde': matriculeSolde,
+      'unite': unite,
+      'observations': observations,
     };
   }
 }
@@ -135,12 +212,28 @@ class ImportResult {
   final List<String> failed;
 }
 
+/// L'accès aux fiches d'apprenants.
+///
+/// ⚠ TOUTE REQUÊTE QUI REND UNE LISTE DOIT ÊTRE TRIÉE. Sans `.order()`,
+/// PostgreSQL rend les lignes dans l'ordre où il les trouve sur le disque :
+/// arbitraire, et surtout INSTABLE — une ligne modifiée est réécrite
+/// ailleurs et change de place. Le 2026-12-01, l'écran des espaces élèves
+/// affichait OHOUSSOU, OKIE, SADIA, KONE, puis le reste par ordre
+/// alphabétique : les quatre premières fiches avaient été touchées
+/// récemment. Chercher un nom dans 103 lignes devenait impossible.
+///
+/// Le tri porte sur `nom` PUIS `prenom` : sans le second, les homonymes —
+/// BAMBA ABOUDRAMANE et BAMBA MARIAM — s'ordonnent au hasard entre eux, et
+/// se réordonnent d'un chargement à l'autre.
+///
+/// `test/listes_triees_test.dart` garde cette règle.
 class ApprenantsRepository {
   Future<List<Apprenant>> fetchAll() async {
     final rows = await scolarite
         .from('apprenants')
         .select()
-        .order('nom', ascending: true);
+        .order('nom', ascending: true)
+        .order('prenom', ascending: true);
     return rows.map(Apprenant.fromJson).toList();
   }
 
@@ -151,7 +244,9 @@ class ApprenantsRepository {
     final rows = await scolarite
         .from('apprenants')
         .select()
-        .eq('classe_id', classeId);
+        .eq('classe_id', classeId)
+        .order('nom', ascending: true)
+        .order('prenom', ascending: true);
     return rows.map(Apprenant.fromJson).toList();
   }
 
@@ -167,7 +262,9 @@ class ApprenantsRepository {
     final rows = await scolarite
         .from('apprenants')
         .select('*, classes!inner(promotion_id)')
-        .eq('classes.promotion_id', promotionId);
+        .eq('classes.promotion_id', promotionId)
+        .order('nom', ascending: true)
+        .order('prenom', ascending: true);
     return rows.map(Apprenant.fromJson).toList();
   }
 
@@ -178,7 +275,9 @@ class ApprenantsRepository {
     final rows = await scolarite
         .from('apprenants')
         .select()
-        .eq('division_id', divisionId);
+        .eq('division_id', divisionId)
+        .order('nom', ascending: true)
+        .order('prenom', ascending: true);
     return rows.map(Apprenant.fromJson).toList();
   }
 
@@ -339,29 +438,50 @@ class ApprenantsRepository {
         final label = (draft.matricule?.isNotEmpty ?? false)
             ? draft.matricule!
             : '${draft.nom} ${draft.prenom}';
-        failed.add('$label : $e');
+        failed.add('$label : ${messageErreur(e)}');
       }
     }
     return ImportResult(inserted: inserted, failed: failed);
+  }
+
+  /// Pose une photo sur une fiche, sans toucher au reste.
+  ///
+  /// Le formulaire d'enregistrement envoie la photo avec les trente autres
+  /// rubriques ; l'import en masse et le bouton de la fiche n'ont que la
+  /// photo à porter. Passer par un brouillon complet obligerait à
+  /// reconstruire la fiche entière pour changer un visage — et à risquer
+  /// d'écraser au passage ce qu'une autre main vient de corriger.
+  Future<void> poserPhoto({
+    required String apprenantId,
+    required Uint8List bytes,
+    required String fileName,
+  }) => _televerserPhoto(apprenantId, bytes, fileName);
+
+  Future<void> _televerserPhoto(
+    String apprenantId,
+    Uint8List bytes,
+    String fileName,
+  ) async {
+    final ext = fileName.contains('.') ? fileName.split('.').last : 'jpg';
+    final path = '$apprenantId.$ext';
+    await supabase.storage
+        .from(_photoBucket)
+        .uploadBinary(
+          path,
+          bytes,
+          fileOptions: const FileOptions(upsert: true),
+        );
+    await scolarite
+        .from('apprenants')
+        .update({'photo_path': path})
+        .eq('id', apprenantId);
   }
 
   Future<void> _applyPhoto(String apprenantId, ApprenantDraft draft) async {
     final bytes = draft.photoBytes;
     final fileName = draft.photoFileName;
     if (bytes != null && fileName != null) {
-      final ext = fileName.contains('.') ? fileName.split('.').last : 'jpg';
-      final path = '$apprenantId.$ext';
-      await supabase.storage
-          .from(_photoBucket)
-          .uploadBinary(
-            path,
-            bytes,
-            fileOptions: const FileOptions(upsert: true),
-          );
-      await scolarite
-          .from('apprenants')
-          .update({'photo_path': path})
-          .eq('id', apprenantId);
+      await _televerserPhoto(apprenantId, bytes, fileName);
     } else if (draft.removePhoto) {
       await scolarite
           .from('apprenants')

@@ -9,20 +9,31 @@ import '../../models/apprenant.dart';
 import '../../models/classe.dart';
 import '../../models/division.dart';
 import '../../models/promotion.dart';
+import '../../models/section.dart';
 import 'package:sig_ensoa/modules/scolarite/compat.dart';
 import '../../shared/widgets/common.dart';
 import '../../shared/widgets/filtres_scolarite.dart';
 import '../../shared/widgets/pdf_preview_dialog.dart';
 import '../matieres/providers/matieres_providers.dart';
+import 'bureaux.dart';
 import 'entity_tabs.dart';
 import 'import_apprenants_dialog.dart';
 import 'liste_apprenants_pdf.dart';
 import 'pdf_fonts.dart';
 import 'providers/apprenants_providers.dart';
 import 'register_apprenant_dialog.dart';
+import 'sections_dialog.dart';
 
+/// L'effectif, et autour de lui les onglets du bureau où l'on se trouve.
+///
+/// Un seul écran pour les deux bureaux : le choix de la portée — division,
+/// promotion, phase ou stage — est le même travail, et la liste nominative
+/// leur sert à tous les deux. Seuls les onglets diffèrent, et c'est
+/// `bureaux.dart` qui en décide.
 class ApprenantsListScreen extends ConsumerStatefulWidget {
-  const ApprenantsListScreen({super.key});
+  const ApprenantsListScreen({super.key, this.bureau = Bureau.instruction});
+
+  final Bureau bureau;
 
   @override
   ConsumerState<ApprenantsListScreen> createState() =>
@@ -34,6 +45,10 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
   String? _classeFilter;
   String? _promotionFilter;
   String? _stageFilter;
+
+  /// La section regardée au sein de la promotion retenue. Nulle : toute la
+  /// promotion, sections confondues.
+  String? _sectionFilter;
   final _nomSearchCtrl = TextEditingController();
   final _matriculeSearchCtrl = TextEditingController();
   final Set<String> _selectedIds = {};
@@ -293,7 +308,14 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
     final isAdmin =
         ref.watch(currentProfileProvider).value?.role == AppRole.admin;
 
-    final divisions = divisionsAsync.value ?? const <Division>[];
+    // La Division de Commandement et Logistique n'instruit personne : elle
+    // ne tient que du personnel, et n'a donc sa place qu'aux ressources
+    // humaines. L'instruction ne la propose pas — un bureau qui note des
+    // élèves n'a rien à y chercher.
+    final divisions = divisionsDuBureau(
+      divisionsAsync.value ?? const <Division>[],
+      widget.bureau,
+    );
     // Une seule division visible — c'est le cas d'un commandant de division
     // ou d'un commandant de promotion, cloisonnés sur la leur : il n'y a rien
     // à choisir,
@@ -374,14 +396,38 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
         ? null
         : {for (final c in phasesDeLaPromotion) c.id};
 
+    final sectionsDeLaPromotion = _promotionFilter == null
+        ? const <Section>[]
+        : ref.watch(sectionsParPromotionProvider(_promotionFilter!));
+
+    // Une section ne se dit pas en phases : elle traverse toutes celles de
+    // sa promotion. Elle se transmet donc aux onglets par les élèves
+    // qu'elle tient, nommément, et non par une portée de classes.
+    final apprenantsRetenus = _sectionFilter == null
+        ? null
+        : {
+            for (final a in apprenantsAsync.value ?? const <Apprenant>[])
+              if (a.sectionId == _sectionFilter) a.id,
+          };
+
+    // La Division de Commandement et Logistique n'instruit personne : elle
+    // n'a ni promotion ni stage où ouvrir une fiche, et pourtant son
+    // personnel s'enregistre et s'importe comme le reste de l'école.
+    final tientDuPersonnel = selectedDivision?.tientDuPersonnel ?? false;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionHeader(title: 'Élèves & Stagiaires'),
+        SectionHeader(title: widget.bureau.titreEffectif),
+        const SizedBox(height: 4),
+        Text(
+          widget.bureau.propos,
+          style: const TextStyle(color: AppColors.inkMuted, fontSize: 13),
+        ),
         const SizedBox(height: 16),
         if (divisionUnique == null)
           divisionsAsync.when(
-            data: (divisions) => _DivisionFilters(
+            data: (_) => _DivisionFilters(
               divisions: divisions,
               selected: _divisionFilter,
               onSelect: (id) => setState(() {
@@ -389,6 +435,7 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
                 _promotionFilter = null;
                 _stageFilter = null;
                 _classeFilter = null;
+                _sectionFilter = null;
               }),
             ),
             loading: () => const SizedBox(height: 40),
@@ -408,6 +455,7 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
               _promotionFilter = choix.promotionId;
               _stageFilter = choix.stageId;
               _classeFilter = null;
+              _sectionFilter = null;
             }),
           ),
         ],
@@ -419,6 +467,37 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
             onSelect: (id) => setState(() => _classeFilter = id),
           ),
         ],
+        // La répartition en sections ne paraît que sous une promotion : une
+        // section n'existe pas ailleurs. Le bouton reste même quand il n'y
+        // a encore aucune section — c'est par lui qu'on en crée.
+        if (promotionInscription != null) ...[
+          const SizedBox(height: 12),
+          _SectionFilters(
+            sections: sectionsDeLaPromotion,
+            selected: _sectionFilter,
+            onSelect: (id) => setState(() => _sectionFilter = id),
+            onRepartir: () async {
+              await showSectionsDialog(
+                context,
+                promotion: promotionInscription,
+              );
+              if (mounted) setState(() {});
+            },
+          ),
+        ],
+        if (selectedDivision != null &&
+            !tientDuPersonnel &&
+            classesAsync.hasValue &&
+            promotionsDeLaDivision.isEmpty &&
+            stagesDeLaDivision.isEmpty) ...[
+          const SizedBox(height: 12),
+          const Text(
+            'Cette division ne porte encore ni promotion ni stage : il n\'y a '
+            'pas où enregistrer un élève. Créez-en depuis Instruction › '
+            'Matières › Promotions.',
+            style: TextStyle(color: AppColors.inkMuted, fontSize: 13),
+          ),
+        ],
         const SizedBox(height: 16),
         // « Toutes » n'est pas l'absence de portée mais la portée la plus
         // large : l'école entière, ou ce que la RLS en laisse voir. Elle
@@ -428,9 +507,11 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
         // dans quelle phase.
         Expanded(
           child: EntityTabsView(
+            bureau: widget.bureau,
             division: selectedDivision,
             classe: selectedClasse,
             classesRetenues: classesRetenues,
+            apprenantsRetenus: apprenantsRetenus,
             sousPromotion: promotionInscription != null,
             elevesStagiairesTab: _apprenantsList(
               apprenantsAsync,
@@ -442,6 +523,7 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
               classesRetenues,
               classeInscription,
               promotionInscription,
+              tientDuPersonnel,
             ),
           ),
         ),
@@ -459,6 +541,7 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
     Set<String>? classesRetenues,
     Classe? classeInscription,
     Promotion? promotionInscription,
+    bool tientDuPersonnel,
   ) {
     // Sur tablette l'écran est large mais bas : les boutons, la recherche et
     // la sélection prenaient la moitié de la hauteur, et il ne restait à la
@@ -474,9 +557,21 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
               // On enregistre dans une promotion, pas dans une phase : il suffit
               // donc qu'une promotion soit retenue. La phase transmise est celle
               // où l'élève commence — la première du cursus à défaut de choix.
-              if (selectedDivision != null && classeInscription != null) ...[
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
+              // Le `!= null` fait double emploi avec `ouvreUneFiche`, qui
+              // le vérifie aussi ; il est là pour que Dart sache, en
+              // dessous, que la division existe.
+              if (selectedDivision != null &&
+                  ouvreUneFiche(
+                    division: selectedDivision,
+                    classeInscription: classeInscription,
+                  )) ...[
+                // Un `Wrap` et non un `Row` : quatre boutons ne tiennent
+                // pas sur la largeur d'une tablette, et un débordement
+                // coupe le dernier au lieu de le renvoyer à la ligne.
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 12,
+                  runSpacing: 8,
                   children: [
                     OutlinedButton.icon(
                       onPressed: () => _imprimerListe(
@@ -493,7 +588,6 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
                       icon: const Icon(Icons.print_outlined, size: 18),
                       label: const Text('Imprimer la liste'),
                     ),
-                    const SizedBox(width: 12),
                     OutlinedButton.icon(
                       onPressed: () => showImportApprenantsDialog(
                         context,
@@ -503,7 +597,6 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
                       icon: const Icon(Icons.upload_file_outlined, size: 18),
                       label: const Text('Importer un fichier Excel'),
                     ),
-                    const SizedBox(width: 12),
                     FilledButton.icon(
                       onPressed: () => showRegisterApprenantDialog(
                         context,
@@ -610,12 +703,21 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
             final classesById = {
               for (final c in classesAsync.value ?? <Classe>[]) c.id: c,
             };
+            final sectionsById = {
+              for (final s
+                  in ref.watch(sectionsListProvider).value ?? <Section>[])
+                s.id: s,
+            };
             final filtered = _filtrer(apprenants, classesRetenues);
 
             if (filtered.isEmpty) {
-              return const SliverToBoxAdapter(
+              return SliverToBoxAdapter(
                 child: EmptyState(
-                  message: 'Aucun apprenant trouvé.',
+                  message: tientDuPersonnel
+                      ? 'Aucun membre du personnel enregistré. Utilisez '
+                            '« Enregistrement individuel » ou « Importer un '
+                            'fichier Excel » ci-dessus.'
+                      : 'Aucun apprenant trouvé.',
                   icon: Icons.groups_outlined,
                 ),
               );
@@ -673,6 +775,7 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
                       apprenant: apprenant,
                       divisionNom: division?.nom ?? '—',
                       classeNom: classe?.nom,
+                      sectionNom: sectionsById[apprenant.sectionId]?.nom,
                       isAdmin: isAdmin,
                       showCheckbox: _selectionMode,
                       selected: _selectedIds.contains(apprenant.id),
@@ -712,6 +815,55 @@ T? _findById<T>(List<T> items, String? id, String Function(T) idOf) {
     if (idOf(item) == id) return item;
   }
   return null;
+}
+
+/// Les sections d'une promotion, et le bouton qui ouvre leur répartition.
+///
+/// « Toutes » est la promotion entière ; « Sans section » n'est pas une
+/// absence de filtre mais une question utile — qui reste à répartir.
+class _SectionFilters extends StatelessWidget {
+  const _SectionFilters({
+    required this.sections,
+    required this.selected,
+    required this.onSelect,
+    required this.onRepartir,
+  });
+
+  final List<Section> sections;
+  final String? selected;
+  final ValueChanged<String?> onSelect;
+  final VoidCallback onRepartir;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (sections.isNotEmpty) ...[
+          FilterChipPill(
+            label: 'Toutes les sections',
+            selected: selected == null,
+            onTap: () => onSelect(null),
+          ),
+          for (final section in sections)
+            FilterChipPill(
+              label: section.nom,
+              selected: selected == section.id,
+              onTap: () => onSelect(section.id),
+            ),
+        ],
+        OutlinedButton.icon(
+          onPressed: onRepartir,
+          icon: const Icon(Icons.account_tree_outlined, size: 18),
+          label: Text(
+            sections.isEmpty ? 'Répartir en sections' : 'Gérer les sections',
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _DivisionFilters extends StatelessWidget {
@@ -787,6 +939,7 @@ class _ApprenantTile extends ConsumerWidget {
     required this.apprenant,
     required this.divisionNom,
     this.classeNom,
+    this.sectionNom,
     this.isAdmin = false,
     this.showCheckbox = false,
     this.selected = false,
@@ -799,6 +952,7 @@ class _ApprenantTile extends ConsumerWidget {
   final Apprenant apprenant;
   final String divisionNom;
   final String? classeNom;
+  final String? sectionNom;
   final bool isAdmin;
   final bool showCheckbox;
   final bool selected;
@@ -842,8 +996,10 @@ class _ApprenantTile extends ConsumerWidget {
                 child: photoUrl != null
                     ? null
                     : Text(
-                        apprenant.prenom.isNotEmpty
-                            ? apprenant.prenom[0].toUpperCase()
+                        // La même lettre que celle qui ouvre la ligne : le
+                        // nom, puisque c'est par lui qu'on lit la liste.
+                        apprenant.nom.isNotEmpty
+                            ? apprenant.nom[0].toUpperCase()
                             : '?',
                         style: const TextStyle(
                           fontWeight: FontWeight.w800,
@@ -862,7 +1018,9 @@ class _ApprenantTile extends ConsumerWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${apprenant.matricule ?? "Sans matricule"} · $divisionNom${classeNom != null ? ' · $classeNom' : ''}',
+                      '${apprenant.matricule ?? "Sans matricule"} · $divisionNom'
+                      '${classeNom != null ? ' · $classeNom' : ''}'
+                      '${sectionNom != null ? ' · $sectionNom' : ''}',
                       style: const TextStyle(
                         color: AppColors.inkMuted,
                         fontSize: 13,
@@ -932,19 +1090,47 @@ extension _ListeApprenants on _ApprenantsListScreenState {
   /// stage) et les deux recherches. La même règle sert à l'affichage et à
   /// l'impression — imprimer autre chose que ce qu'on voit serait une
   /// surprise.
-  List<Apprenant> _filtrer(
+  /// L'effectif que l'écran délimite : division, phase/stage retenus,
+  /// section. Pas les recherches par nom et par matricule, qui ne
+  /// restreignent pas la portée mais l'affichage.
+  ///
+  /// La distinction compte pour l'import des photos : celui qui vient de
+  /// chercher un nom dans la barre de recherche ne s'attend pas à ce que
+  /// l'import oublie tous les autres.
+  List<Apprenant> _dansLaPortee(
     List<Apprenant> apprenants,
     Set<String>? classesRetenues,
   ) {
-    final nomQuery = _nomSearchCtrl.text.trim().toLowerCase();
-    final matriculeQuery = _matriculeSearchCtrl.text.trim().toLowerCase();
     return apprenants.where((a) {
+      // Chacun son effectif, y compris sous « Toutes » : les ressources
+      // humaines ne tiennent que le personnel de l'école, l'instruction et la
+      // scolarité ne tiennent que ceux qui s'y forment.
+      final estDuPersonnel = a.type == ApprenantType.personnel;
+      if (widget.bureau == Bureau.personnel
+          ? !estDuPersonnel
+          : estDuPersonnel) {
+        return false;
+      }
       if (_divisionFilter != null && a.divisionId != _divisionFilter) {
         return false;
       }
       if (classesRetenues != null && !classesRetenues.contains(a.classeId)) {
         return false;
       }
+      if (_sectionFilter != null && a.sectionId != _sectionFilter) {
+        return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  List<Apprenant> _filtrer(
+    List<Apprenant> apprenants,
+    Set<String>? classesRetenues,
+  ) {
+    final nomQuery = _nomSearchCtrl.text.trim().toLowerCase();
+    final matriculeQuery = _matriculeSearchCtrl.text.trim().toLowerCase();
+    return _dansLaPortee(apprenants, classesRetenues).where((a) {
       if (nomQuery.isNotEmpty &&
           !a.nomComplet.toLowerCase().contains(nomQuery)) {
         return false;
@@ -955,6 +1141,26 @@ extension _ListeApprenants on _ApprenantsListScreenState {
       }
       return true;
     }).toList();
+  }
+
+  /// Comment nommer la liste affichée — sur une feuille imprimée comme
+  /// dans l'écran d'import des photos, qui doit dire contre quoi il
+  /// rapproche les fichiers.
+  String _libellePortee({
+    required Division? division,
+    required Promotion? promotion,
+    required Classe? stage,
+  }) {
+    if (division?.tientDuPersonnel ?? false) return "Personnel de l'école";
+    if (stage != null) return 'Stage ${stage.nom}';
+    if (promotion == null) return 'Toutes promotions et stages';
+    final section = _sectionFilter == null
+        ? null
+        : (ref.read(sectionsListProvider).value ?? const <Section>[])
+              .where((s) => s.id == _sectionFilter)
+              .firstOrNull;
+    return '${promotion.intitule}'
+        '${section == null ? '' : ' · ${section.nom}'}';
   }
 }
 
@@ -983,16 +1189,25 @@ extension _ImpressionListe on _ApprenantsListScreenState {
         'assets/images/armoiries_ci.png',
       )).buffer.asUint8List();
 
-      final portee = stage != null
-          ? 'Stage ${stage.nom}'
-          : promotion != null
-          ? promotion.intitule
-          : 'Toutes promotions et stages';
+      // La section retenue se lit sur la pièce : une liste d'appel qui ne
+      // dit pas de qui elle est la liste ne sert à rien une fois détachée
+      // de l'écran. Le libellé est celui de l'écran — voir
+      // [_libellePortee].
+      final tientDuPersonnel = division?.tientDuPersonnel ?? false;
+      final portee = _libellePortee(
+        division: division,
+        promotion: promotion,
+        stage: stage,
+      );
 
       final doc = buildListeApprenantsPdf(
         apprenants,
-        titre: stage != null
+        titre: tientDuPersonnel
+            ? 'Liste du personnel'
+            : stage != null
             ? 'Liste des stagiaires'
+            : promotion != null
+            ? 'Liste des élèves'
             : 'Liste des élèves et stagiaires',
         sousTitre: '$portee · ${division?.nom ?? "Toutes divisions"}',
         armoiries: armoiries,

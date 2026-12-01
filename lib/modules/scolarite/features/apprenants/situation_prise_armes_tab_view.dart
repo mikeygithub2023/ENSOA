@@ -8,6 +8,7 @@ import '../../models/apprenant.dart';
 import '../../models/classe.dart';
 import '../../models/consultation_medicale.dart';
 import '../../models/division.dart';
+import '../../models/local_disciplinaire.dart';
 import '../../models/permission.dart';
 import '../../shared/widgets/common.dart';
 import '../matieres/providers/matieres_providers.dart';
@@ -15,6 +16,7 @@ import 'portee_promotion.dart';
 import 'providers/absences_providers.dart';
 import 'providers/apprenants_providers.dart';
 import 'providers/consultations_medicales_providers.dart';
+import 'providers/locaux_disciplinaires_providers.dart';
 import 'providers/permissions_providers.dart';
 
 enum _Categorie {
@@ -23,6 +25,7 @@ enum _Categorie {
   consultant,
   reposMedical,
   hospitalise,
+  auxArrets,
   absent,
 }
 
@@ -33,6 +36,7 @@ extension _CategorieStyle on _Categorie {
     _Categorie.consultant => 'Consultants',
     _Categorie.reposMedical => 'Repos médical',
     _Categorie.hospitalise => 'Hospitalisés',
+    _Categorie.auxArrets => 'Aux arrêts',
     _Categorie.absent => 'Absents',
   };
 
@@ -42,6 +46,7 @@ extension _CategorieStyle on _Categorie {
     _Categorie.consultant => Icons.medical_services_outlined,
     _Categorie.reposMedical => Icons.hotel_outlined,
     _Categorie.hospitalise => Icons.local_hospital_outlined,
+    _Categorie.auxArrets => Icons.gavel_outlined,
     _Categorie.absent => Icons.event_busy_outlined,
   };
 
@@ -51,20 +56,26 @@ extension _CategorieStyle on _Categorie {
     _Categorie.consultant => AppColors.blue,
     _Categorie.reposMedical => AppColors.blueBright,
     _Categorie.hospitalise => AppColors.danger,
+    _Categorie.auxArrets => AppColors.navy,
     _Categorie.absent => AppColors.warning,
   };
 }
 
 /// Détermine la catégorie d'un apprenant pour la journée en cours, par
 /// ordre de priorité : hospitalisé > repos médical > consultant >
-/// permissionnaire > absent > présent (un même apprenant ne peut apparaître
-/// que dans une seule catégorie, même si plusieurs événements se
-/// chevauchent).
+/// permissionnaire > aux arrêts > absent > présent (un même apprenant ne
+/// peut apparaître que dans une seule catégorie, même si plusieurs
+/// événements se chevauchent).
+///
+/// Les arrêts passent après l'infirmerie : un puni que le médecin garde est
+/// compté là où il est. Ils passent avant l'absence, car un puni n'est pas
+/// introuvable — on sait exactement où il est.
 _Categorie _categorieDuJour({
   required String apprenantId,
   required List<Permission> permissions,
   required List<Absence> absences,
   required List<ConsultationMedicale> consultations,
+  required List<LocalDisciplinaire> locaux,
 }) {
   final aujourdhui = DateTime.now();
   final jour = DateTime(aujourdhui.year, aujourdhui.month, aujourdhui.day);
@@ -93,6 +104,11 @@ _Categorie _categorieDuJour({
     (p) => p.apprenantId == apprenantId && p.statut == PermissionStatut.enCours,
   )) {
     return _Categorie.permissionnaire;
+  }
+  if (locaux.any(
+    (l) => l.apprenantId == apprenantId && l.estAuxArretsLe(jour),
+  )) {
+    return _Categorie.auxArrets;
   }
   final estAbsent = absences.any((a) {
     if (a.apprenantId != apprenantId) return false;
@@ -134,6 +150,7 @@ class SituationPriseArmesTabView extends ConsumerWidget {
     required this.division,
     required this.classe,
     this.classesRetenues,
+    this.apprenantsRetenus,
   });
 
   /// Nulle sous « Toutes » : la vue cumule alors ce que l'utilisateur a le
@@ -143,6 +160,11 @@ class SituationPriseArmesTabView extends ConsumerWidget {
 
   /// Phases d'une promotion sélectionnée sans phase précise, nul sinon.
   final Set<String>? classesRetenues;
+
+  /// Les élèves d'une section retenue, nommément — nul sous « toutes les
+  /// sections ». Une section traverse les phases de sa promotion : elle ne
+  /// se dit pas en classes, mais par ceux qu'elle tient.
+  final Set<String>? apprenantsRetenus;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -155,21 +177,24 @@ class SituationPriseArmesTabView extends ConsumerWidget {
                 : division != null
                 ? ref.watch(apprenantsByDivisionProvider(division.id))
                 : ref.watch(apprenantsListProvider))
-            .dansLesClasses(portee, (a) => a.classeId);
+            .dansLesClasses(portee, (a) => a.classeId)
+            .pourLesApprenants(apprenantsRetenus, (a) => a.id);
     final permissionsAsync =
         (classe != null
                 ? ref.watch(permissionsByClasseProvider(classe.id))
                 : division != null
                 ? ref.watch(permissionsByDivisionProvider(division.id))
                 : ref.watch(permissionsToutesProvider))
-            .dansLesClasses(portee, (p) => p.classeId);
+            .dansLesClasses(portee, (p) => p.classeId)
+            .pourLesApprenants(apprenantsRetenus, (p) => p.apprenantId);
     final absencesAsync =
         (classe != null
                 ? ref.watch(absencesByClasseProvider(classe.id))
                 : division != null
                 ? ref.watch(absencesByDivisionProvider(division.id))
                 : ref.watch(absencesToutesProvider))
-            .dansLesClasses(portee, (a) => a.classeId);
+            .dansLesClasses(portee, (a) => a.classeId)
+            .pourLesApprenants(apprenantsRetenus, (a) => a.apprenantId);
     final consultationsAsync =
         (classe != null
                 ? ref.watch(consultationsMedicalesByClasseProvider(classe.id))
@@ -178,7 +203,16 @@ class SituationPriseArmesTabView extends ConsumerWidget {
                     consultationsMedicalesByDivisionProvider(division.id),
                   )
                 : ref.watch(consultationsMedicalesToutesProvider))
-            .dansLesClasses(portee, (c) => c.classeId);
+            .dansLesClasses(portee, (c) => c.classeId)
+            .pourLesApprenants(apprenantsRetenus, (c) => c.apprenantId);
+    final locauxAsync =
+        (classe != null
+                ? ref.watch(locauxDisciplinairesByClasseProvider(classe.id))
+                : division != null
+                ? ref.watch(locauxDisciplinairesByDivisionProvider(division.id))
+                : ref.watch(locauxDisciplinairesTousProvider))
+            .dansLesClasses(portee, (l) => l.classeId)
+            .pourLesApprenants(apprenantsRetenus, (l) => l.apprenantId);
     // Sous "Toutes phases / stages", l'effectif mélange les classes : on
     // rappelle celle de chaque apprenant entre parenthèses.
     final classesById = classe != null
@@ -193,12 +227,14 @@ class SituationPriseArmesTabView extends ConsumerWidget {
         apprenantsAsync.isLoading ||
         permissionsAsync.isLoading ||
         absencesAsync.isLoading ||
-        consultationsAsync.isLoading;
+        consultationsAsync.isLoading ||
+        locauxAsync.isLoading;
     final error =
         apprenantsAsync.error ??
         permissionsAsync.error ??
         absencesAsync.error ??
-        consultationsAsync.error;
+        consultationsAsync.error ??
+        locauxAsync.error;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -223,6 +259,7 @@ class SituationPriseArmesTabView extends ConsumerWidget {
                   permissions: permissionsAsync.value ?? const [],
                   absences: absencesAsync.value ?? const [],
                   consultations: consultationsAsync.value ?? const [],
+                  locaux: locauxAsync.value ?? const [],
                   classesById: classesById,
                 ),
         ),
@@ -266,6 +303,7 @@ class _Contenu extends StatefulWidget {
     required this.permissions,
     required this.absences,
     required this.consultations,
+    required this.locaux,
     required this.classesById,
   });
 
@@ -273,6 +311,7 @@ class _Contenu extends StatefulWidget {
   final List<Permission> permissions;
   final List<Absence> absences;
   final List<ConsultationMedicale> consultations;
+  final List<LocalDisciplinaire> locaux;
 
   /// Vide quand une classe/stage précis(e) est déjà sélectionné(e) — la
   /// provenance n'est alors plus ambiguë.
@@ -303,6 +342,7 @@ class _ContenuState extends State<_Contenu> {
         permissions: widget.permissions,
         absences: widget.absences,
         consultations: widget.consultations,
+        locaux: widget.locaux,
       );
       parCategorie[categorie]!.add(apprenant);
     }
