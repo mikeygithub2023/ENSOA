@@ -13,137 +13,53 @@ import '../../models/permission.dart';
 import '../../shared/widgets/common.dart';
 import '../matieres/providers/matieres_providers.dart';
 import 'portee_promotion.dart';
+import 'situation_du_jour.dart';
 import 'providers/absences_providers.dart';
 import 'providers/apprenants_providers.dart';
 import 'providers/consultations_medicales_providers.dart';
 import 'providers/locaux_disciplinaires_providers.dart';
 import 'providers/permissions_providers.dart';
 
-enum _Categorie {
-  present,
-  permissionnaire,
-  consultant,
-  reposMedical,
-  hospitalise,
-  auxArrets,
-  absent,
-}
-
-extension _CategorieStyle on _Categorie {
+extension _CategorieStyle on CategorieSpa {
   String get label => switch (this) {
-    _Categorie.present => 'Présents',
-    _Categorie.permissionnaire => 'Permissionnaires',
-    _Categorie.consultant => 'Consultants',
-    _Categorie.reposMedical => 'Repos médical',
-    _Categorie.hospitalise => 'Hospitalisés',
-    _Categorie.auxArrets => 'Aux arrêts',
-    _Categorie.absent => 'Absents',
+    CategorieSpa.present => 'Présents',
+    CategorieSpa.permissionnaire => 'Permissionnaires',
+    CategorieSpa.consultant => 'Consultants',
+    CategorieSpa.malade => 'Malades',
+    CategorieSpa.auxArrets => 'Aux arrêts',
+    CategorieSpa.absent => 'Absents',
   };
 
   IconData get icone => switch (this) {
-    _Categorie.present => Icons.check_circle_outline,
-    _Categorie.permissionnaire => Icons.assignment_turned_in_outlined,
-    _Categorie.consultant => Icons.medical_services_outlined,
-    _Categorie.reposMedical => Icons.hotel_outlined,
-    _Categorie.hospitalise => Icons.local_hospital_outlined,
-    _Categorie.auxArrets => Icons.gavel_outlined,
-    _Categorie.absent => Icons.event_busy_outlined,
+    CategorieSpa.present => Icons.check_circle_outline,
+    CategorieSpa.permissionnaire => Icons.assignment_turned_in_outlined,
+    CategorieSpa.consultant => Icons.medical_services_outlined,
+    CategorieSpa.malade => Icons.local_hospital_outlined,
+    CategorieSpa.auxArrets => Icons.gavel_outlined,
+    CategorieSpa.absent => Icons.event_busy_outlined,
   };
 
   Color get couleur => switch (this) {
-    _Categorie.present => AppColors.success,
-    _Categorie.permissionnaire => AppColors.blueDeep,
-    _Categorie.consultant => AppColors.blue,
-    _Categorie.reposMedical => AppColors.blueBright,
-    _Categorie.hospitalise => AppColors.danger,
-    _Categorie.auxArrets => AppColors.navy,
-    _Categorie.absent => AppColors.warning,
+    CategorieSpa.present => AppColors.success,
+    CategorieSpa.permissionnaire => AppColors.blueDeep,
+    CategorieSpa.consultant => AppColors.blue,
+    CategorieSpa.malade => AppColors.danger,
+    CategorieSpa.auxArrets => AppColors.navy,
+    CategorieSpa.absent => AppColors.warning,
   };
 }
 
-/// Détermine la catégorie d'un apprenant pour la journée en cours, par
-/// ordre de priorité : hospitalisé > repos médical > consultant >
-/// permissionnaire > aux arrêts > absent > présent (un même apprenant ne
-/// peut apparaître que dans une seule catégorie, même si plusieurs
-/// événements se chevauchent).
-///
-/// Les arrêts passent après l'infirmerie : un puni que le médecin garde est
-/// compté là où il est. Ils passent avant l'absence, car un puni n'est pas
-/// introuvable — on sait exactement où il est.
-_Categorie _categorieDuJour({
-  required String apprenantId,
-  required List<Permission> permissions,
-  required List<Absence> absences,
-  required List<ConsultationMedicale> consultations,
-  required List<LocalDisciplinaire> locaux,
-}) {
-  final aujourdhui = DateTime.now();
-  final jour = DateTime(aujourdhui.year, aujourdhui.month, aujourdhui.day);
-
-  final consultationsApprenant = consultations.where(
-    (c) => c.apprenantId == apprenantId,
-  );
-  final consultationsDuJour = consultationsApprenant.where(
-    (c) => _memeJour(c.dateSouhaitee, jour),
-  );
-  if (consultationsDuJour.any(
-    (c) => c.hospitalisationInterne || c.hospitalisationExterne,
-  )) {
-    return _Categorie.hospitalise;
-  }
-  // Un repos médical court à partir du jour de la consultation qui l'a
-  // délivré : tant qu'il n'est pas écoulé, l'apprenant n'est pas sur les
-  // rangs, même si la consultation date de plusieurs jours.
-  if (consultationsApprenant.any((c) => _enReposMedical(c, jour))) {
-    return _Categorie.reposMedical;
-  }
-  if (consultationsDuJour.isNotEmpty) {
-    return _Categorie.consultant;
-  }
-  if (permissions.any(
-    (p) => p.apprenantId == apprenantId && p.statut == PermissionStatut.enCours,
-  )) {
-    return _Categorie.permissionnaire;
-  }
-  if (locaux.any(
-    (l) => l.apprenantId == apprenantId && l.estAuxArretsLe(jour),
-  )) {
-    return _Categorie.auxArrets;
-  }
-  final estAbsent = absences.any((a) {
-    if (a.apprenantId != apprenantId) return false;
-    if (a.dateDebut.isAfter(jour)) return false;
-    return a.dateFin == null || !a.dateFin!.isBefore(jour);
-  });
-  if (estAbsent) return _Categorie.absent;
-  return _Categorie.present;
-}
-
-bool _memeJour(DateTime a, DateTime b) =>
-    a.year == b.year && a.month == b.month && a.day == b.day;
-
-/// Le repos délivré par le médecin couvre `joursRepos` jours à compter du
-/// jour de la consultation, celui-ci compris — un repos de 3 jours prescrit
-/// lundi court donc jusqu'à mercredi inclus.
-bool _enReposMedical(ConsultationMedicale consultation, DateTime jour) {
-  final jours = consultation.joursRepos;
-  if (jours == null || jours <= 0) return false;
-  final debut = DateTime(
-    consultation.dateSouhaitee.year,
-    consultation.dateSouhaitee.month,
-    consultation.dateSouhaitee.day,
-  );
-  final ecart = jour.difference(debut).inDays;
-  return ecart >= 0 && ecart < jours;
-}
-
 /// Situation de Prise d'Armes (SPA) — effectif du jour ventilé par
-/// catégorie (présents, permissionnaires, consultants, repos médical,
-/// hospitalisés, absents), calculée à partir des Permissions/Absences/
-/// Consultations médicales déjà enregistrées, sans nouvelle saisie. Les
-/// repos médicaux se déduisent des jours de repos prescrits par le médecin
-/// en fin de consultation : leur bénéficiaire n'est pas attendu sur les
-/// rangs tant que le repos court. Toujours relative à aujourd'hui.
+/// rubrique (présents, permissionnaires, consultants, malades, aux arrêts,
+/// absents), calculée à partir des Permissions/Absences/Consultations
+/// médicales/Locaux disciplinaires déjà enregistrés, sans nouvelle saisie.
+/// Les repos médicaux se déduisent des jours de repos prescrits par le
+/// médecin en fin de consultation : leur bénéficiaire n'est pas attendu sur
+/// les rangs tant que le repos court, et compte parmi les malades au même
+/// titre qu'un hospitalisé. Toujours relative à aujourd'hui.
+///
+/// Le classement lui-même est dans `situation_du_jour.dart`, où il se
+/// vérifie sans monter d'écran.
 class SituationPriseArmesTabView extends ConsumerWidget {
   const SituationPriseArmesTabView({
     super.key,
@@ -321,8 +237,20 @@ class _Contenu extends StatefulWidget {
   State<_Contenu> createState() => _ContenuState();
 }
 
+/// Un nom dans une rubrique dépliée, précédé de ce qui l'y met.
+///
+/// Le détail n'est pas un ornement : depuis que le repos médical et
+/// l'hospitalisation comptent ensemble, c'est lui — et lui seul — qui dit
+/// lequel des deux retient l'intéressé.
+class _Ligne {
+  const _Ligne({required this.nom, this.detail});
+
+  final String nom;
+  final String? detail;
+}
+
 class _ContenuState extends State<_Contenu> {
-  _Categorie? _expanded;
+  CategorieSpa? _expanded;
 
   @override
   Widget build(BuildContext context) {
@@ -333,18 +261,22 @@ class _ContenuState extends State<_Contenu> {
       );
     }
 
-    final parCategorie = <_Categorie, List<Apprenant>>{
-      for (final c in _Categorie.values) c: [],
+    final jour = DateTime.now();
+    final parCategorie = <CategorieSpa, List<_Ligne>>{
+      for (final c in CategorieSpa.values) c: [],
     };
     for (final apprenant in widget.apprenants) {
-      final categorie = _categorieDuJour(
+      final situation = situationDuJour(
         apprenantId: apprenant.id,
         permissions: widget.permissions,
         absences: widget.absences,
         consultations: widget.consultations,
         locaux: widget.locaux,
+        jour: jour,
       );
-      parCategorie[categorie]!.add(apprenant);
+      parCategorie[situation.categorie]!.add(
+        _Ligne(nom: _libelleApprenant(apprenant), detail: situation.detail),
+      );
     }
 
     // Les cartes se partagent toute la largeur disponible : autant de
@@ -353,7 +285,7 @@ class _ContenuState extends State<_Contenu> {
     // étroites que [largeurMinimale].
     const espacement = 12.0;
     const largeurMinimale = 150.0;
-    final nbCartes = _Categorie.values.length + 1;
+    final nbCartes = CategorieSpa.values.length + 1;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -373,12 +305,11 @@ class _ContenuState extends State<_Contenu> {
                 total: widget.apprenants.length,
                 largeur: largeur,
               ),
-              for (final categorie in _Categorie.values)
+              for (final categorie in CategorieSpa.values)
                 _CategorieCard(
                   categorie: categorie,
-                  apprenants: parCategorie[categorie]!,
+                  lignes: parCategorie[categorie]!,
                   largeur: largeur,
-                  libelle: _libelleApprenant,
                   expanded: _expanded == categorie,
                   onTap: () => setState(
                     () => _expanded = _expanded == categorie ? null : categorie,
@@ -457,17 +388,15 @@ class _EffectifTotalCard extends StatelessWidget {
 class _CategorieCard extends StatelessWidget {
   const _CategorieCard({
     required this.categorie,
-    required this.apprenants,
+    required this.lignes,
     required this.largeur,
-    required this.libelle,
     required this.expanded,
     required this.onTap,
   });
 
-  final _Categorie categorie;
-  final List<Apprenant> apprenants;
+  final CategorieSpa categorie;
+  final List<_Ligne> lignes;
   final double largeur;
-  final String Function(Apprenant) libelle;
   final bool expanded;
   final VoidCallback onTap;
 
@@ -483,7 +412,7 @@ class _CategorieCard extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: apprenants.isEmpty ? null : onTap,
+        onTap: lignes.isEmpty ? null : onTap,
         child: Container(
           width: largeur,
           padding: const EdgeInsets.all(16),
@@ -505,7 +434,7 @@ class _CategorieCard extends StatelessWidget {
                       size: 22,
                     ),
                   ),
-                  if (apprenants.isNotEmpty)
+                  if (lignes.isNotEmpty)
                     Icon(
                       expanded ? Icons.expand_less : Icons.expand_more,
                       color: AppColors.inkMuted,
@@ -515,7 +444,7 @@ class _CategorieCard extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               Text(
-                '${apprenants.length}',
+                '${lignes.length}',
                 style: const TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.w800,
@@ -531,39 +460,128 @@ class _CategorieCard extends StatelessWidget {
                 const SizedBox(height: 12),
                 const Divider(height: 1),
                 const SizedBox(height: 8),
-                // Une puce par élève. Sans elle, deux noms l'un sous l'autre
-                // se lisent comme un seul nom sur deux lignes — d'autant plus
-                // qu'un nom long y passe de lui-même.
-                for (final apprenant in apprenants)
+                for (final ligne in lignes)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Padding(
-                          padding: EdgeInsets.only(top: 6, right: 8),
-                          child: SizedBox(
-                            width: 5,
-                            height: 5,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: AppColors.inkMuted,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: Text(
-                            libelle(apprenant),
-                            style: const TextStyle(fontSize: 13),
-                          ),
-                        ),
-                      ],
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: _LigneNom(
+                      ligne: ligne,
+                      couleur: categorie.couleur,
+                      // La carte, moins ses deux marges de 16 : au-delà,
+                      // l'étiquette déborderait du cadre au lieu de se
+                      // replier, un `WidgetSpan` n'étant pas tenu par la
+                      // largeur du paragraphe.
+                      largeurMax: largeur - 32,
                     ),
                   ),
               ],
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Le détail puis le nom, sur la même ligne, le nom repassant sous le
+/// détail quand il est trop long.
+///
+/// Le détail est posé en `WidgetSpan` plutôt qu'en colonne de gauche : une
+/// colonne fixe aurait réduit les noms à une bande de quelques caractères
+/// dans une carte large de deux cents points, alors qu'ici le nom reprend
+/// toute la largeur dès la deuxième ligne.
+class _LigneNom extends StatelessWidget {
+  const _LigneNom({
+    required this.ligne,
+    required this.couleur,
+    required this.largeurMax,
+  });
+
+  final _Ligne ligne;
+  final Color couleur;
+  final double largeurMax;
+
+  @override
+  Widget build(BuildContext context) {
+    final detail = ligne.detail;
+    return Text.rich(
+      TextSpan(
+        children: [
+          if (detail != null)
+            WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: _Etiquette(
+                  texte: detail,
+                  couleur: couleur,
+                  largeurMax: largeurMax,
+                ),
+              ),
+            )
+          else
+            // Sans détail (les présents), la puce tient la place de
+            // l'étiquette : deux noms l'un sous l'autre se liraient sinon
+            // comme un seul nom sur deux lignes.
+            const WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: Padding(
+                padding: EdgeInsets.only(right: 8),
+                child: SizedBox(
+                  width: 5,
+                  height: 5,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: AppColors.inkMuted,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          TextSpan(text: ligne.nom),
+        ],
+      ),
+      style: const TextStyle(fontSize: 13, color: AppColors.ink, height: 1.4),
+    );
+  }
+}
+
+/// L'étiquette du détail. Elle porte la couleur de la rubrique, mais la
+/// couleur ne dit rien à elle seule : le mot est toujours écrit.
+class _Etiquette extends StatelessWidget {
+  const _Etiquette({
+    required this.texte,
+    required this.couleur,
+    required this.largeurMax,
+  });
+
+  final String texte;
+  final Color couleur;
+
+  /// Au-delà, l'étiquette se replie sur une deuxième ligne plutôt que de
+  /// sortir de la carte.
+  final double largeurMax;
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: largeurMax.clamp(40.0, 260.0)),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        decoration: BoxDecoration(
+          color: couleur.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: couleur.withValues(alpha: 0.30)),
+        ),
+        child: Text(
+          texte,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 11,
+            height: 1.2,
+            fontWeight: FontWeight.w600,
+            color: couleur,
           ),
         ),
       ),
