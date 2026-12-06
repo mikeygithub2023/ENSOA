@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sig_ensoa/modules/scolarite/features/apprenants/situation_du_jour.dart';
 import 'package:sig_ensoa/modules/scolarite/models/absence.dart';
+import 'package:sig_ensoa/modules/scolarite/models/apprenant.dart';
 import 'package:sig_ensoa/modules/scolarite/models/consultation_medicale.dart';
 import 'package:sig_ensoa/modules/scolarite/models/local_disciplinaire.dart';
 import 'package:sig_ensoa/modules/scolarite/models/permission.dart';
@@ -113,6 +114,7 @@ SituationDuJour situer({
 }
 
 void main() {
+  epreuvesDesListes();
   group('les malades ne font qu\'une rubrique', () {
     test('un hospitalisé est un malade', () {
       final s = situer(
@@ -306,6 +308,118 @@ void main() {
         locaux: [_arrets(apprenantId: unAutre, debut: leJour)],
       );
       expect(s.categorie, CategorieSpa.present);
+    });
+  });
+}
+
+Apprenant _militaire({
+  required String id,
+  String nom = 'KOUASSI',
+  String prenom = 'Yao',
+  ApprenantStatut statut = ApprenantStatut.actif,
+  bool nouvelAffecte = false,
+}) {
+  return Apprenant(
+    id: id,
+    divisionId: 'div',
+    type: ApprenantType.personnel,
+    nom: nom,
+    prenom: prenom,
+    statut: statut,
+    nouvelAffecte: nouvelAffecte,
+  );
+}
+
+void epreuvesDesListes() {
+  group('un reverse n\'est plus un present', () {
+    test('il sort de l\'effectif que la prise d\'armes ventile', () {
+      final effectif = [
+        _militaire(id: '1', nom: 'ABOLE'),
+        _militaire(id: '2', nom: 'TRAORE', statut: ApprenantStatut.reverse),
+      ];
+      expect(presentsALEcole(effectif).map((a) => a.id), ['1']);
+    });
+
+    test('les autres statuts ne disent rien du lieu : ils restent comptes',
+        () {
+      // Radie, diplome, suspendu : la fiche n'est plus ordinaire, mais
+      // l'homme est toujours a l'ecole. Les ecarter serait une autre
+      // decision, que personne n'a prise.
+      final effectif = [
+        _militaire(id: '1', statut: ApprenantStatut.radie),
+        _militaire(id: '2', statut: ApprenantStatut.suspendu),
+        _militaire(id: '3', statut: ApprenantStatut.diplome),
+      ];
+      expect(presentsALEcole(effectif).length, 3);
+    });
+
+    test('il passe dans l\'historique des rendus', () {
+      final parti = _militaire(id: '2', statut: ApprenantStatut.reverse);
+      final effectif = [_militaire(id: '1'), parti];
+      expect(rendusAUneAutreUnite(effectif).map((a) => a.id), ['2']);
+    });
+
+    test('aucun militaire ne tombe entre les deux listes', () {
+      // La garde de la garde : present ou rendu, et jamais ni l'un ni
+      // l'autre, ni les deux.
+      final effectif = [
+        _militaire(id: '1'),
+        _militaire(id: '2', statut: ApprenantStatut.reverse),
+        _militaire(id: '3', nouvelAffecte: true),
+        _militaire(id: '4', statut: ApprenantStatut.radie),
+      ];
+      final presents = presentsALEcole(effectif).map((a) => a.id).toSet();
+      final rendus = rendusAUneAutreUnite(effectif).map((a) => a.id).toSet();
+      expect(presents.intersection(rendus), isEmpty);
+      expect(presents.union(rendus), {'1', '2', '3', '4'});
+    });
+  });
+
+  group('les nouveaux affectes', () {
+    test('seul celui qui porte le titre y figure', () {
+      final effectif = [
+        _militaire(id: '1'),
+        _militaire(id: '2', nouvelAffecte: true),
+      ];
+      expect(nouveauxAffectes(effectif).map((a) => a.id), ['2']);
+    });
+
+    test('un nouvel affecte reverse quitte la liste', () {
+      // Il a ete rendu : il n'est plus un nouvel arrivant de cette ecole.
+      // La base l'eteint aussi (le declencheur du reversement), mais la
+      // lecture ne doit pas dependre de ce que la base a bien voulu faire.
+      final effectif = [
+        _militaire(
+          id: '2',
+          nouvelAffecte: true,
+          statut: ApprenantStatut.reverse,
+        ),
+      ];
+      expect(nouveauxAffectes(effectif), isEmpty);
+      expect(rendusAUneAutreUnite(effectif).map((a) => a.id), ['2']);
+    });
+
+    test('un nouvel affecte reste compte parmi les presents', () {
+      // Il vient d'arriver, mais il est la : il doit paraitre au rapport.
+      final effectif = [_militaire(id: '2', nouvelAffecte: true)];
+      expect(presentsALEcole(effectif).map((a) => a.id), ['2']);
+    });
+
+    test('la liste est rangee par nom, puis par prenom', () {
+      final effectif = [
+        _militaire(id: '3', nom: 'KOUASSI', prenom: 'Yao', nouvelAffecte: true),
+        _militaire(id: '1', nom: 'ABOLE', prenom: 'Konan', nouvelAffecte: true),
+        _militaire(id: '2', nom: 'KOUASSI', prenom: 'Ali', nouvelAffecte: true),
+      ];
+      expect(nouveauxAffectes(effectif).map((a) => a.id), ['1', '2', '3']);
+    });
+
+    test('aucun titre par defaut', () {
+      // Les deux cent cinquante-cinq militaires deja enregistres ne doivent
+      // pas se reveiller nouveaux affectes : c'est ce que dit le `default
+      // false` de la migration, et ce que dit le modele.
+      expect(_militaire(id: '1').nouvelAffecte, isFalse);
+      expect(nouveauxAffectes([_militaire(id: '1')]), isEmpty);
     });
   });
 }

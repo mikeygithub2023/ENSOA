@@ -12,6 +12,7 @@ import '../../models/local_disciplinaire.dart';
 import '../../models/permission.dart';
 import '../../shared/widgets/common.dart';
 import '../matieres/providers/matieres_providers.dart';
+import 'arrivees_et_departs_vue.dart';
 import 'portee_promotion.dart';
 import 'situation_du_jour.dart';
 import 'providers/absences_providers.dart';
@@ -49,6 +50,121 @@ extension _CategorieStyle on CategorieSpa {
   };
 }
 
+/// Les deux sous-rubriques de la prise d'armes.
+///
+/// Elles répondent à deux questions différentes, et c'est pourquoi elles ne
+/// tiennent pas dans un même tableau : la première demande QUI EST LÀ CE
+/// MATIN, la seconde QUI EST ARRIVÉ ET QUI EST PARTI. L'une se recalcule
+/// chaque jour, l'autre est un historique.
+enum _Rubrique { duJour, mouvements }
+
+extension _RubriqueStyle on _Rubrique {
+  String get label => switch (this) {
+    _Rubrique.duJour => 'Situation du jour',
+    _Rubrique.mouvements => 'Arrivées et départs',
+  };
+
+  IconData get icone => switch (this) {
+    _Rubrique.duJour => Icons.groups_outlined,
+    _Rubrique.mouvements => Icons.swap_horiz_rounded,
+  };
+}
+
+/// Situation de Prise d'Armes (SPA).
+///
+/// Deux sous-rubriques sous un même en-tête :
+///
+///  - « Situation du jour » — l'effectif ventilé par rubrique (présents,
+///    permissionnaires, consultants, malades, aux arrêts, absents), calculé
+///    à partir de ce qui est déjà enregistré, sans nouvelle saisie.
+///  - « Arrivées et départs » — les nouveaux affectés que l'école vient de
+///    recevoir, et ceux qu'elle a rendus à une autre unité.
+///
+/// ⚠ UN REVERSÉ N'EST PLUS UN PRÉSENT. Il a quitté l'école : il sort de la
+/// première sous-rubrique et passe dans la seconde. La règle est écrite une
+/// fois, dans `situation_du_jour.dart` (`presentsALEcole`), pour que les
+/// deux sous-rubriques ne puissent pas se contredire.
+class SituationPriseArmesTabView extends StatefulWidget {
+  const SituationPriseArmesTabView({
+    super.key,
+    required this.division,
+    required this.classe,
+    this.classesRetenues,
+    this.apprenantsRetenus,
+  });
+
+  /// Nulle sous « Toutes » : la vue cumule alors ce que l'utilisateur a le
+  /// droit de voir, divisions confondues.
+  final Division? division;
+  final Classe? classe;
+
+  /// Phases d'une promotion sélectionnée sans phase précise, nul sinon.
+  final Set<String>? classesRetenues;
+
+  /// Les élèves d'une section retenue, nommément — nul sous « toutes les
+  /// sections ».
+  final Set<String>? apprenantsRetenus;
+
+  @override
+  State<SituationPriseArmesTabView> createState() =>
+      _SituationPriseArmesTabViewState();
+}
+
+class _SituationPriseArmesTabViewState
+    extends State<SituationPriseArmesTabView> {
+  _Rubrique _rubrique = _Rubrique.duJour;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SectionHeader(title: 'Situation de Prise d\'Armes'),
+        const SizedBox(height: 4),
+        Text(
+          switch (_rubrique) {
+            _Rubrique.duJour => 'Effectif du jour — ${dateDuJour()}',
+            _Rubrique.mouvements =>
+              'Ce que l\'école a reçu et ce qu\'elle a rendu',
+          },
+          style: const TextStyle(color: AppColors.inkMuted, fontSize: 13),
+        ),
+        const SizedBox(height: 12),
+        SegmentedButton<_Rubrique>(
+          segments: [
+            for (final r in _Rubrique.values)
+              ButtonSegment(
+                value: r,
+                label: Text(r.label),
+                icon: Icon(r.icone, size: 18),
+              ),
+          ],
+          selected: {_rubrique},
+          showSelectedIcon: false,
+          onSelectionChanged: (choix) =>
+              setState(() => _rubrique = choix.first),
+        ),
+        const SizedBox(height: 16),
+        Expanded(
+          child: switch (_rubrique) {
+            _Rubrique.duJour => _SituationDuJourVue(
+              division: widget.division,
+              classe: widget.classe,
+              classesRetenues: widget.classesRetenues,
+              apprenantsRetenus: widget.apprenantsRetenus,
+            ),
+            _Rubrique.mouvements => ArriveesEtDepartsVue(
+              division: widget.division,
+              classesRetenues: widget.classesRetenues,
+              apprenantsRetenus: widget.apprenantsRetenus,
+            ),
+          },
+        ),
+      ],
+    );
+  }
+}
+
 /// Situation de Prise d'Armes (SPA) — effectif du jour ventilé par
 /// rubrique (présents, permissionnaires, consultants, malades, aux arrêts,
 /// absents), calculée à partir des Permissions/Absences/Consultations
@@ -60,9 +176,8 @@ extension _CategorieStyle on CategorieSpa {
 ///
 /// Le classement lui-même est dans `situation_du_jour.dart`, où il se
 /// vérifie sans monter d'écran.
-class SituationPriseArmesTabView extends ConsumerWidget {
-  const SituationPriseArmesTabView({
-    super.key,
+class _SituationDuJourVue extends ConsumerWidget {
+  const _SituationDuJourVue({
     required this.division,
     required this.classe,
     this.classesRetenues,
@@ -152,65 +267,55 @@ class SituationPriseArmesTabView extends ConsumerWidget {
         consultationsAsync.error ??
         locauxAsync.error;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SectionHeader(title: 'Situation de Prise d\'Armes'),
-        const SizedBox(height: 4),
-        Text(
-          'Effectif du jour — ${_dateDuJour()}',
-          style: const TextStyle(color: AppColors.inkMuted, fontSize: 13),
-        ),
-        const SizedBox(height: 16),
-        Expanded(
-          child: loading
-              ? const Center(child: CircularProgressIndicator())
-              : error != null
-              ? EmptyState(
-                  message: 'Erreur de chargement : ${messageErreur(error)}',
-                  icon: Icons.error_outline,
-                )
-              : _Contenu(
-                  apprenants: apprenantsAsync.value ?? const [],
-                  permissions: permissionsAsync.value ?? const [],
-                  absences: absencesAsync.value ?? const [],
-                  consultations: consultationsAsync.value ?? const [],
-                  locaux: locauxAsync.value ?? const [],
-                  classesById: classesById,
-                ),
-        ),
-      ],
+    if (loading) return const Center(child: CircularProgressIndicator());
+    if (error != null) {
+      return EmptyState(
+        message: 'Erreur de chargement : ${messageErreur(error)}',
+        icon: Icons.error_outline,
+      );
+    }
+    return _Contenu(
+      // Un reversé a quitté l'école : il ne se ventile pas. La règle est
+      // appliquée ici, une fois, avant que quoi que ce soit ne compte.
+      apprenants: presentsALEcole(apprenantsAsync.value ?? const []),
+      permissions: permissionsAsync.value ?? const [],
+      absences: absencesAsync.value ?? const [],
+      consultations: consultationsAsync.value ?? const [],
+      locaux: locauxAsync.value ?? const [],
+      classesById: classesById,
     );
   }
+}
 
-  static String _dateDuJour() {
-    const jours = [
-      'lundi',
-      'mardi',
-      'mercredi',
-      'jeudi',
-      'vendredi',
-      'samedi',
-      'dimanche',
-    ];
-    const mois = [
-      'janvier',
-      'février',
-      'mars',
-      'avril',
-      'mai',
-      'juin',
-      'juillet',
-      'août',
-      'septembre',
-      'octobre',
-      'novembre',
-      'décembre',
-    ];
-    final now = DateTime.now();
-    final jour = jours[now.weekday - 1];
-    return '$jour ${now.day} ${mois[now.month - 1]} ${now.year}';
-  }
+/// « samedi 5 decembre 2026 ». Hors de toute classe : les deux
+/// sous-rubriques la lisent, et l'une d'elles n'est plus la meme classe.
+String dateDuJour() {
+  const jours = [
+    'lundi',
+    'mardi',
+    'mercredi',
+    'jeudi',
+    'vendredi',
+    'samedi',
+    'dimanche',
+  ];
+  const mois = [
+    'janvier',
+    'février',
+    'mars',
+    'avril',
+    'mai',
+    'juin',
+    'juillet',
+    'août',
+    'septembre',
+    'octobre',
+    'novembre',
+    'décembre',
+  ];
+  final now = DateTime.now();
+  final jour = jours[now.weekday - 1];
+  return '$jour ${now.day} ${mois[now.month - 1]} ${now.year}';
 }
 
 class _Contenu extends StatefulWidget {

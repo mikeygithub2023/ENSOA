@@ -124,6 +124,7 @@ class Apprenant {
     this.dateRetraite,
     this.positionStatutaire,
     this.unite,
+    this.nouvelAffecte = false,
     this.serviceAffectation,
     this.emploiTenu,
     this.diplomeMilitaire,
@@ -221,6 +222,18 @@ class Apprenant {
   /// ou l'unité d'accueil d'un militaire reversé.
   final String? unite;
 
+  /// Vrai tant que ce militaire porte le titre de NOUVEL AFFECTÉ : il vient
+  /// d'arriver et n'a pas encore été fondu dans le personnel de l'école.
+  ///
+  /// Le titre se donne par le bouton « Nouvel affecté », qui ouvre la fiche
+  /// et inscrit le mouvement du même geste ; il s'éteint le jour où
+  /// l'administrateur ou le chef du bureau RH le décide — c'est un acte, pas
+  /// un délai. Un reversement l'éteint aussi : un homme rendu à une autre
+  /// unité n'est plus un nouvel arrivant de celle-ci.
+  ///
+  /// Toujours faux pour un élève ou un stagiaire.
+  final bool nouvelAffecte;
+
   final String? serviceAffectation;
   final String? emploiTenu;
   final String? diplomeMilitaire;
@@ -294,6 +307,15 @@ class Apprenant {
   /// porter, et il ne tient que des fiches de ce type.
   bool get tientDeLaCarriere => type == ApprenantType.personnel;
 
+  /// Est-il encore à l'école ?
+  ///
+  /// Un militaire reversé a été rendu à une autre unité : sa fiche reste —
+  /// on garde son passage — mais il ne figure plus dans l'effectif, ni
+  /// parmi les présents de la prise d'armes, ni nulle part ailleurs où
+  /// l'école se compte. Les autres statuts (radié, diplômé, suspendu) ne
+  /// disent rien du lieu : ils restent comptés, comme avant.
+  bool get estALEcole => statut != ApprenantStatut.reverse;
+
   bool get aUneFormationCivile =>
       (diplomeCivil ?? '').trim().isNotEmpty ||
       (qualification ?? '').trim().isNotEmpty ||
@@ -359,6 +381,7 @@ class Apprenant {
       dateRetraite: _jour(json['date_retraite']),
       positionStatutaire: json['position_statutaire'] as String?,
       unite: json['unite'] as String?,
+      nouvelAffecte: json['nouvel_affecte'] as bool? ?? false,
       serviceAffectation: json['service_affectation'] as String?,
       emploiTenu: json['emploi_tenu'] as String?,
       diplomeMilitaire: json['diplome_militaire'] as String?,

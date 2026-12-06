@@ -13,3 +13,14 @@ final mouvementsByApprenantProvider = FutureProvider.autoDispose
           .watch(mouvementsRepositoryProvider)
           .fetchByApprenant(apprenantId);
     });
+
+/// Les mouvements d'arrivée et de départ, tous militaires confondus — de
+/// quoi dater chaque nom de la sous-rubrique « Arrivées et départs » sans
+/// interroger la base une fois par fiche.
+final mouvementsArriveesEtDepartsProvider =
+    FutureProvider.autoDispose<List<MouvementPersonnel>>((ref) {
+      return ref.watch(mouvementsRepositoryProvider).fetchParNatures(const [
+        NatureMouvement.affectation,
+        NatureMouvement.reversement,
+      ]);
+    });

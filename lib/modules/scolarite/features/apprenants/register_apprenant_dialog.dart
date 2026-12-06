@@ -19,7 +19,10 @@ import '../../models/division.dart';
 import '../../models/promotion.dart';
 import '../../models/section.dart';
 import '../matieres/providers/matieres_providers.dart';
+import '../../models/mouvement_personnel.dart';
 import 'data/apprenants_repository.dart';
+import 'data/mouvements_repository.dart';
+import 'providers/mouvements_providers.dart';
 import 'grade_defaults.dart';
 import 'providers/apprenants_providers.dart';
 
@@ -68,6 +71,7 @@ Future<void> showRegisterApprenantDialog(
   required Classe? classe,
   Promotion? promotion,
   Apprenant? existing,
+  bool nouvelAffecte = false,
 }) {
   return showDialog<void>(
     context: context,
@@ -79,6 +83,7 @@ Future<void> showRegisterApprenantDialog(
         classe: classe,
         promotion: promotion,
         existing: existing,
+        nouvelAffecte: nouvelAffecte,
       ),
     ),
   );
@@ -90,6 +95,7 @@ class _RegisterApprenantDialog extends ConsumerStatefulWidget {
     required this.classe,
     this.promotion,
     this.existing,
+    this.nouvelAffecte = false,
   });
 
   final Division division;
@@ -103,6 +109,12 @@ class _RegisterApprenantDialog extends ConsumerStatefulWidget {
   /// stagiaire.
   final Promotion? promotion;
   final Apprenant? existing;
+
+  /// La fiche s'ouvre pour un militaire qui ARRIVE à l'école : elle porte le
+  /// titre de nouvel affecté, et son mouvement d'affectation s'inscrit dans
+  /// la foulée. Sans objet en modification — un titre ne se donne pas en
+  /// corrigeant un numéro de téléphone.
+  final bool nouvelAffecte;
 
   @override
   ConsumerState<_RegisterApprenantDialog> createState() =>
@@ -131,6 +143,17 @@ class _RegisterApprenantDialogState
   final _poidsCtrl = TextEditingController();
   final _qualificationCtrl = TextEditingController();
   final _permisCtrl = TextEditingController();
+
+  // --- Ce qui n'existe que pour un nouvel affecté ---------------------------
+  final _serviceCtrl = TextEditingController();
+  final _referenceCtrl = TextEditingController();
+  final _observationAffectationCtrl = TextEditingController();
+
+  /// Le jour où l'affectation prend effet. Posée à aujourd'hui à l'ouverture
+  /// plutôt que laissée vide : une arrivée se saisit le jour où elle a lieu,
+  /// et une date obligatoire qu'on oublie de remplir arrête un formulaire de
+  /// cinq étapes à la dernière.
+  DateTime? _dateAffectation;
 
   DateTime? _dateNaissance;
   String? _situationMatrimoniale;
@@ -180,12 +203,13 @@ class _RegisterApprenantDialogState
   String get _motFiche => switch (widget.classe?.type) {
     ClasseType.phase => 'élève',
     ClasseType.stage => 'stagiaire',
-    null => 'membre du personnel',
+    null => widget.nouvelAffecte ? 'nouvel affecté' : 'membre du personnel',
   };
 
   @override
   void initState() {
     super.initState();
+    if (widget.nouvelAffecte) _dateAffectation = DateTime.now();
     final existing = widget.existing;
     if (existing == null) {
       final classe = widget.classe;
@@ -324,6 +348,9 @@ class _RegisterApprenantDialogState
       _poidsCtrl,
       _qualificationCtrl,
       _permisCtrl,
+      _serviceCtrl,
+      _referenceCtrl,
+      _observationAffectationCtrl,
       _nouveauDiplomeCtrl,
     ]) {
       c.dispose();
@@ -495,6 +522,20 @@ class _RegisterApprenantDialogState
       groupeSanguin: _groupeSanguin,
       qualification: _emptyToNull(_qualificationCtrl.text),
       permisConduire: _emptyToNull(_permisCtrl.text),
+      // Le titre ne se donne qu'à l'ouverture de la fiche. En modification,
+      // on reporte ce qui est déjà en base : le brouillon dit alors la vérité
+      // sur la fiche, et le récapitulatif avec lui.
+      //
+      // `nouvel_affecte` ne part d'ailleurs plus en base lors d'une
+      // modification — ApprenantDraft.toUpdateJson n'écrit que les colonnes
+      // du formulaire. Ce report reste la seconde barrière : l'une protège
+      // la colonne, l'autre la valeur qu'on affiche.
+      nouvelAffecte: _isEditing
+          ? (widget.existing?.nouvelAffecte ?? false)
+          : widget.nouvelAffecte,
+      serviceAffectation: widget.nouvelAffecte
+          ? _emptyToNull(_serviceCtrl.text)?.toUpperCase()
+          : null,
       diplomes: _selectedDiplomes.toList(),
       photoBytes: _photoBytes,
       photoFileName: _photoName,
@@ -515,7 +556,31 @@ class _RegisterApprenantDialogState
       if (_isEditing) {
         await repository.updateApprenant(widget.existing!.id, draft);
       } else {
-        await repository.createApprenant(draft);
+        final nouvelId = await repository.createApprenant(draft);
+        if (widget.nouvelAffecte) {
+          // La fiche existe, l'affectation s'inscrit au journal. Le
+          // déclencheur serveur en tire le reste — statut, position, unité
+          // ENSOA, service —, ce que la fiche seule ne saurait poser.
+          //
+          // Les deux écritures ne sont pas une transaction : si celle-ci
+          // échoue, la fiche demeure, sans mouvement. C'est le moindre mal —
+          // le militaire est enregistré, et le mouvement se réinscrit depuis
+          // sa fiche. L'inverse, effacer la fiche, perdrait la saisie.
+          await ref
+              .read(mouvementsRepositoryProvider)
+              .inscrire(
+                MouvementDraft(
+                  apprenantId: nouvelId,
+                  nature: NatureMouvement.affectation,
+                  dateEffet: _dateAffectation ?? DateTime.now(),
+                  serviceApres: _emptyToNull(_serviceCtrl.text)?.toUpperCase(),
+                  reference: _emptyToNull(_referenceCtrl.text),
+                  observation: _emptyToNull(
+                    _observationAffectationCtrl.text,
+                  ),
+                ),
+              );
+        }
       }
       ref.invalidate(apprenantsListProvider);
       if (_isEditing) {
@@ -528,7 +593,10 @@ class _RegisterApprenantDialogState
           content: Text(
             _isEditing
                 ? 'Modifications enregistrées.'
-                : 'Élève/stagiaire enregistré avec succès.',
+                : widget.nouvelAffecte
+                ? 'Nouvel affecté enregistré. Son affectation est inscrite '
+                      'à son journal.'
+                : 'Fiche enregistrée avec succès.',
           ),
           backgroundColor: AppColors.success,
         ),
@@ -863,6 +931,52 @@ class _RegisterApprenantDialogState
               decoration: const InputDecoration(labelText: 'E-mail'),
               keyboardType: TextInputType.emailAddress,
             ),
+            if (widget.nouvelAffecte) ...[
+              const SizedBox(height: 20),
+              const _SubSectionLabel('Affectation à l\'école'),
+              // Ce bloc n'existe que pour une arrivée. Ce qu'on y saisit ne
+              // va pas sur la fiche mais au journal des mouvements : c'est
+              // lui qui garde d'où vient l'homme et par quel texte.
+              _FieldRow([
+                _DatePickerField(
+                  label: 'Affecté le *',
+                  value: _dateAffectation,
+                  // Une affectation peut être signée pour plus tard : la
+                  // date d'effet va jusqu'à un an devant, comme dans la
+                  // boîte des mouvements.
+                  lastDate: DateTime.now().add(const Duration(days: 366)),
+                  onChanged: (date) =>
+                      setState(() => _dateAffectation = date),
+                ),
+                TextFormField(
+                  controller: _serviceCtrl,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(
+                    labelText: 'Service d\'affectation',
+                  ),
+                ),
+              ]),
+              _FieldRow([
+                TextFormField(
+                  controller: _referenceCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Référence (décision, note de service)',
+                  ),
+                ),
+              ]),
+              TextFormField(
+                controller: _observationAffectationCtrl,
+                decoration: const InputDecoration(labelText: 'Observation'),
+                maxLines: 2,
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Il portera le titre de nouvel affecté jusqu\'à ce que '
+                'l\'administrateur ou le chef du bureau RH le marque comme '
+                'personnel de l\'école.',
+                style: TextStyle(color: AppColors.inkMuted, fontSize: 12),
+              ),
+            ],
             const SizedBox(height: 16),
             _PhotoPicker(
               bytes: _photoBytes,
@@ -1035,6 +1149,20 @@ class _RegisterApprenantDialogState
           removed: _photoRemoved,
         ),
         const SizedBox(height: 8),
+        if (widget.nouvelAffecte)
+          _RecapSection(
+            title: 'Affectation à l\'école',
+            rows: {
+              'Affecté le': _dateAffectation == null
+                  ? '—'
+                  : DateFormat('dd/MM/yyyy').format(_dateAffectation!),
+              'Service': draft.serviceAffectation ?? '—',
+              'Référence': _emptyToNull(_referenceCtrl.text) ?? '—',
+              'Observation':
+                  _emptyToNull(_observationAffectationCtrl.text) ?? '—',
+              'Titre': 'Nouvel affecté',
+            },
+          ),
         _RecapSection(
           title: 'Identité',
           rows: {
@@ -1313,11 +1441,16 @@ class _DatePickerField extends StatelessWidget {
     required this.label,
     required this.value,
     required this.onChanged,
+    this.lastDate,
   });
 
   final String label;
   final DateTime? value;
   final ValueChanged<DateTime?> onChanged;
+
+  /// Le dernier jour choisissable. Par défaut aujourd'hui — une date de
+  /// naissance ne se prend pas dans l'avenir ; une date d'affectation, si.
+  final DateTime? lastDate;
 
   @override
   Widget build(BuildContext context) {
@@ -1327,7 +1460,7 @@ class _DatePickerField extends StatelessWidget {
           context: context,
           initialDate: value ?? DateTime(2000),
           firstDate: DateTime(1950),
-          lastDate: DateTime.now(),
+          lastDate: lastDate ?? DateTime.now(),
         );
         if (picked != null) onChanged(picked);
       },

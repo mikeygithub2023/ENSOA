@@ -1,4 +1,5 @@
 import '../../models/absence.dart';
+import '../../models/apprenant.dart';
 import '../../models/consultation_medicale.dart';
 import '../../models/local_disciplinaire.dart';
 import '../../models/permission.dart';
@@ -165,3 +166,41 @@ DateTime finDuRepos(ConsultationMedicale consultation) {
 
 String _jourMois(DateTime date) =>
     '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}';
+
+// ===========================================================================
+// QUI L'ÉCOLE COMPTE, QUI ELLE A REÇU, QUI ELLE A RENDU
+// ===========================================================================
+//
+// Trois listes tirées du même effectif, et trois règles écrites une fois.
+// Elles vivent ici, avec le reste du classement de la prise d'armes, parce
+// que c'est le même sujet : qui est là, ce matin, et à quel titre.
+
+/// L'effectif que la Situation de Prise d'Armes ventile : ceux qui sont
+/// encore à l'école.
+///
+/// Un militaire reversé en est retiré, et c'est tout l'objet de cette
+/// fonction. Sa fiche demeure — on garde son passage —, mais il sert
+/// ailleurs : le compter parmi les présents, c'est annoncer au rapport un
+/// effectif que l'école n'a pas.
+List<Apprenant> presentsALEcole(Iterable<Apprenant> effectif) =>
+    effectif.where((a) => a.estALEcole).toList();
+
+/// Ceux que l'école vient de recevoir et qu'elle n'a pas encore fondus dans
+/// son personnel, du dernier arrivé au premier.
+///
+/// L'ordre vient du nom, faute de mieux : la date d'affectation est au
+/// journal des mouvements, pas sur la fiche, et cette fonction ne connaît
+/// que les fiches. L'écran, lui, dispose du journal et range par date.
+List<Apprenant> nouveauxAffectes(Iterable<Apprenant> effectif) =>
+    effectif.where((a) => a.nouvelAffecte && a.estALEcole).toList()
+      ..sort(_parNom);
+
+/// Ceux que l'école a rendus à une autre unité. C'est l'historique : ils ne
+/// comptent plus nulle part, mais ils ont servi ici et cela se lit encore.
+List<Apprenant> rendusAUneAutreUnite(Iterable<Apprenant> effectif) =>
+    effectif.where((a) => !a.estALEcole).toList()..sort(_parNom);
+
+int _parNom(Apprenant a, Apprenant b) {
+  final parNom = a.nom.compareTo(b.nom);
+  return parNom != 0 ? parNom : a.prenom.compareTo(b.prenom);
+}

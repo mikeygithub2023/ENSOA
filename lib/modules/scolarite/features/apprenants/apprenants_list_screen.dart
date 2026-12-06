@@ -597,6 +597,26 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
                       icon: const Icon(Icons.upload_file_outlined, size: 18),
                       label: const Text('Importer un fichier Excel'),
                     ),
+                    // Deux boutons pleins, et c'est voulu : sous les
+                    // ressources humaines, ouvrir la fiche d'un militaire
+                    // déjà en place et enregistrer une arrivée sont deux
+                    // actes d'égale importance. Celui-ci n'apparaît que
+                    // pour le personnel — une promotion ne reçoit pas
+                    // d'affectés.
+                    if (tientDuPersonnel)
+                      FilledButton.icon(
+                        onPressed: () => showRegisterApprenantDialog(
+                          context,
+                          division: selectedDivision,
+                          classe: null,
+                          nouvelAffecte: true,
+                        ),
+                        icon: const Icon(
+                          Icons.move_to_inbox_outlined,
+                          size: 18,
+                        ),
+                        label: const Text('Nouvel affecté'),
+                      ),
                     FilledButton.icon(
                       onPressed: () => showRegisterApprenantDialog(
                         context,

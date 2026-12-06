@@ -49,6 +49,25 @@ class MouvementsRepository {
     return rows.map(MouvementPersonnel.fromJson).toList();
   }
 
+  /// Tous les mouvements de ces natures, le plus récent d'abord.
+  ///
+  /// Une seule requête pour toute une rubrique : la sous-rubrique des
+  /// arrivées et des départs a besoin de la date de chacun, et la demander
+  /// fiche par fiche ferait autant de requêtes que de militaires. La RLS
+  /// borne ce qui revient, comme partout ailleurs.
+  Future<List<MouvementPersonnel>> fetchParNatures(
+    List<NatureMouvement> natures,
+  ) async {
+    if (natures.isEmpty) return const [];
+    final rows = await scolarite
+        .from(_table)
+        .select()
+        .inFilter('nature', [for (final n in natures) n.valeur])
+        .order('date_effet', ascending: false)
+        .order('created_at', ascending: false);
+    return rows.map(MouvementPersonnel.fromJson).toList();
+  }
+
   /// Inscrit le mouvement ; la base le porte sur la fiche.
   Future<void> inscrire(MouvementDraft draft) async {
     await scolarite.from(_table).insert(draft.toJson());
