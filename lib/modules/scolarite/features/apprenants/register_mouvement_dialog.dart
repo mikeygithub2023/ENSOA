@@ -42,7 +42,10 @@ List<NatureMouvement> naturesPossibles(Apprenant a) {
     return const [NatureMouvement.retour];
   }
   return [
-    NatureMouvement.affectation,
+    // L'affectation ne se saisit plus ici : elle s'inscrit d'elle-même à
+    // l'enregistrement d'un NOUVEL AFFECTÉ (bouton « Nouvel affecté »,
+    // onglet Personnel). La proposer sur la fiche d'un militaire déjà en
+    // place reviendrait à le faire arriver à une école où il se trouve.
     NatureMouvement.mutation,
     NatureMouvement.miseADisposition,
     NatureMouvement.reversement,
@@ -162,9 +165,37 @@ class _RegisterMouvementDialogState
                 initialValue: _nature,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Mouvement *'),
+                // Fermée, la liste ne montre que le nom du mouvement : la
+                // précision ne sert qu'au moment de choisir, et allongerait
+                // le champ pour rien le reste du temps.
+                selectedItemBuilder: (context) => [
+                  for (final n in natures)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(n.libelle),
+                    ),
+                ],
                 items: [
                   for (final n in natures)
-                    DropdownMenuItem(value: n, child: Text(n.libelle)),
+                    DropdownMenuItem(
+                      value: n,
+                      child: Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(text: n.libelle),
+                            TextSpan(
+                              text: ' (${n.precision})',
+                              style: const TextStyle(
+                                color: AppColors.inkMuted,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                 ],
                 onChanged: _envoi
                     ? null

@@ -77,6 +77,25 @@ void main() {
       );
     });
 
+    test('l\'affectation ne se saisit plus sur une fiche', () {
+      // Elle s\'inscrit d\'elle-même quand on enregistre un nouvel
+      // affecté. La proposer ici reviendrait à faire arriver à l\'école
+      // un militaire qui s\'y trouve déjà — et le déclencheur serveur
+      // lui remettrait position, unité et statut au passage.
+      expect(
+        naturesPossibles(_militaire()),
+        isNot(contains(NatureMouvement.affectation)),
+      );
+    });
+
+    test('chaque nature porte la précision que la liste affiche', () {
+      // La liste déroulante écrit « Libellé (précision) » : une nature
+      // ajoutée sans précision afficherait « Libellé () ».
+      for (final n in NatureMouvement.values) {
+        expect(n.precision.trim(), isNotEmpty, reason: '$n n\'a pas de précision');
+      }
+    });
+
     test('un reversé ne peut que revenir', () {
       expect(naturesPossibles(_militaire(statut: ApprenantStatut.reverse)), [
         NatureMouvement.retour,

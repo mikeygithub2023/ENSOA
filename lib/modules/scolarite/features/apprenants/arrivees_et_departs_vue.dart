@@ -106,7 +106,7 @@ class ArriveesEtDepartsVue extends ConsumerWidget {
         ),
         const SizedBox(height: 24),
         const TitreRubrique(
-          titre: 'Nouveaux affectés',
+          titre: 'Nouveaux affectés à l\'école',
           propos:
               'Ils viennent d\'arriver. Ils porteront ce titre jusqu\'à ce '
               'que vous les marquiez comme personnel de l\'école.',
@@ -126,7 +126,7 @@ class ArriveesEtDepartsVue extends ConsumerWidget {
             ),
         const SizedBox(height: 28),
         const TitreRubrique(
-          titre: 'Rendus à une autre unité',
+          titre: 'Nouveaux affectés de l\'école',
           propos:
               'Ils ont été reversés : ils ne comptent plus dans l\'effectif '
               'de l\'école. Leur dossier demeure.',
@@ -175,20 +175,20 @@ class _Bandeau extends StatelessWidget {
       children: [
         _Compte(
           valeur: presents,
-          libelle: 'À l\'école',
+          libelle: 'Présents',
           icone: Icons.groups_outlined,
           couleur: AppColors.navy,
           pleine: true,
         ),
         _Compte(
           valeur: nouveaux,
-          libelle: 'Nouveaux affectés',
+          libelle: 'Nouveaux affectés à l\'école',
           icone: Icons.move_to_inbox_outlined,
           couleur: AppColors.success,
         ),
         _Compte(
           valeur: rendus,
-          libelle: 'Rendus',
+          libelle: 'Nouveaux affectés de l\'école',
           icone: Icons.logout_rounded,
           couleur: AppColors.warning,
         ),
@@ -211,6 +211,13 @@ class _Compte extends StatelessWidget {
   final IconData icone;
   final Color couleur;
   final bool pleine;
+
+  /// L’interligne est fixé pour que la hauteur réservée au
+  /// libellé soit exacte, et non devinée à partir d’une valeur par
+  /// défaut que la police pourrait changer.
+  static const _tailleLibelle = 13.0;
+  static const _interligne = 1.25;
+  static const _hauteurDeuxLignes = _tailleLibelle * _interligne * 2;
 
   @override
   Widget build(BuildContext context) {
@@ -246,11 +253,22 @@ class _Compte extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          Text(
-            libelle,
-            style: TextStyle(
-              color: pleine ? AppColors.blueSoft : AppColors.inkMuted,
-              fontSize: 13,
+          // Deux lignes sont réservées quelle que soit la longueur du
+          // libellé : « Présents » en tient une, « Nouveaux affectés à
+          // l’école » en tient deux. Sans cette réserve, les trois cartes
+          // d’un même bandeau n’auraient pas la même hauteur, et le
+          // bandeau se lirait de travers.
+          SizedBox(
+            height: _hauteurDeuxLignes,
+            child: Text(
+              libelle,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: pleine ? AppColors.blueSoft : AppColors.inkMuted,
+                fontSize: _tailleLibelle,
+                height: _interligne,
+              ),
             ),
           ),
         ],

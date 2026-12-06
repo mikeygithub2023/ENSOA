@@ -28,6 +28,21 @@ enum NatureMouvement {
     NatureMouvement.retour => 'Retour à l\'école',
   };
 
+  /// Ce que le mouvement recouvre, en quelques mots, pour qu’on choisisse
+  /// dans la liste sans avoir à ouvrir chaque ligne pour comprendre.
+  ///
+  /// C’est un raccourci d’[explication], pas son résumé : l’explication
+  /// dit ce que le mouvement fait du militaire, la précision dit dans
+  /// quel cas on le choisit.
+  String get precision => switch (this) {
+    NatureMouvement.affectation => 'arrivée à l\'école',
+    NatureMouvement.mutation => 'pour un changement interne de service',
+    NatureMouvement.miseADisposition => 'd\'une unité pour une période',
+    NatureMouvement.reversement =>
+      'affecté de l\'école vers une nouvelle unité',
+    NatureMouvement.retour => 'après une mise à disposition',
+  };
+
   /// Ce que le mouvement fait du militaire, dit à qui le saisit.
   String get explication => switch (this) {
     NatureMouvement.affectation =>
