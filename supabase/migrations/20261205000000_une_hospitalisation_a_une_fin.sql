@@ -5,7 +5,7 @@
 -- `hospitalisation_externe`. Du jour, et de ce jour seulement : il n'existe
 -- nulle part de date de sortie, donc rien ne dit jusqu'à quand l'intéressé
 -- est au lit. Un élève évacué le lundi repasse « présent » dès le mardi,
--- alors qu'il est enacore à l'hôpital. L'effectif ment, en silence — et
+-- alors qu'il est encore à l'hôpital. L'effectif ment, en silence — et
 -- c'est le pire des mensonges, celui que personne ne vient corriger parce
 -- que personne ne le voit.
 --
