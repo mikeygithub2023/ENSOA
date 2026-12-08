@@ -751,6 +751,8 @@ class DepotagesInternesNotifier extends Notifier<List<DepotageInterne>> {
         souteLibelle: soutes[souteId] ?? 'Soute retirée',
         sourceLibelle: nomDe(r['source_stock_id']),
         destinationLibelle: nomDe(r['destination_stock_id']),
+        sourceStockId: r['source_stock_id'].toString(),
+        destinationStockId: r['destination_stock_id'].toString(),
         typeCarburant: r['type_carburant'] as String,
         quantite: r['quantite'] as int,
         utilisateurId: r['utilisateur_id'].toString(),
@@ -785,6 +787,57 @@ class DepotagesInternesNotifier extends Notifier<List<DepotageInterne>> {
         'p_quantite': quantite,
         'p_motif': motif,
       },
+    );
+    await ref.read(souteStocksProvider.notifier).refresh();
+    await refresh();
+  }
+
+  /// Corrige une ventilation déjà enregistrée — une quantité mal frappée, un
+  /// carburant confondu, BA1 servie à la place de CA2.
+  ///
+  /// La ligne garde son identifiant, sa date et son auteur : on corrige un
+  /// transfert, on n'en invente pas un second.
+  ///
+  /// Comme pour la création, tout se passe dans la base et en une seule
+  /// opération : elle rend d'abord ce que la ventilation avait donné, puis
+  /// reprend selon la saisie nouvelle. Le faire ici, en deux mouvements,
+  /// laisserait du carburant en l'air si le second échouait — et le contrôle
+  /// de solde serait contournable.
+  Future<void> corriger({
+    required String id,
+    required String souteId,
+    required String repartitionCibleId,
+    required String typeCarburant,
+    required int quantite,
+    String? motif,
+  }) async {
+    await logistique.rpc(
+      'corriger_depotage_interne',
+      params: {
+        'p_id': int.parse(id),
+        'p_soute_id': int.parse(souteId),
+        'p_repartition_cible': int.parse(repartitionCibleId),
+        'p_type_carburant': typeCarburant,
+        'p_quantite': quantite,
+        'p_motif': motif,
+      },
+    );
+    await ref.read(souteStocksProvider.notifier).refresh();
+    await refresh();
+  }
+
+  /// Annule une ventilation : le carburant retourne en Activités Ordinaires
+  /// et la ligne quitte le journal.
+  ///
+  /// La base refuse si la répartition servie ne détient plus ces litres — ils
+  /// ont été distribués depuis. Une ventilation ne fait entrer ni sortir un
+  /// litre de l'école : la reprendre à qui ne l'a plus creuserait sa
+  /// répartition et gonflerait l'accueil d'autant, et le total de la soute
+  /// mentirait dans les deux sens à la fois.
+  Future<void> annuler(String id) async {
+    await logistique.rpc(
+      'annuler_depotage_interne',
+      params: {'p_id': int.parse(id)},
     );
     await ref.read(souteStocksProvider.notifier).refresh();
     await refresh();
