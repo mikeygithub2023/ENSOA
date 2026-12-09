@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import 'package:sig_ensoa/core/erreurs.dart';
+import 'package:sig_ensoa/core/lecteur/lecteur_document.dart';
 import 'package:sig_ensoa/core/theme.dart' hide AlertLevel, AlertLevelColor;
 import '../../models/classe.dart';
 import '../../models/cours.dart';
@@ -310,12 +311,55 @@ class _RessourceTile extends ConsumerStatefulWidget {
 
 class _RessourceTileState extends ConsumerState<_RessourceTile> {
   bool _telechargement = false;
+  bool _ouverture = false;
 
   /// L'encadrement a la main sur toute sa division ; chacun, sur ce qu'il a
   /// lui-même déposé. Même règle que les policies, reflétée ici pour ne pas
   /// proposer un bouton qui échouerait.
   bool get _peutModifier =>
       widget.encadrement || widget.ressource.createdBy == widget.profilId;
+
+  /// Ouvre le document dans le lecteur de l'application.
+  ///
+  /// Le même écran que l'élève : un cours mal rendu l'est pour les deux, et
+  /// se corrige une fois. L'instructeur vérifie ainsi ce que ses élèves
+  /// verront, ce qu'un fichier enregistré sur son poste et ouvert dans Word
+  /// ne lui dirait pas.
+  ///
+  /// Enregistrer reste offert à côté : on ouvre pour lire, on enregistre
+  /// pour retravailler le document ou le porter ailleurs.
+  Future<void> _ouvrir() async {
+    final ressource = widget.ressource;
+    final path = ressource.fichierPath;
+    if (path == null || _ouverture) return;
+    setState(() => _ouverture = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final navigateur = Navigator.of(context);
+    try {
+      final octets = await ref
+          .read(coursRepositoryProvider)
+          .telechargerDocument(path);
+      if (!mounted) return;
+      await navigateur.push(
+        MaterialPageRoute<void>(
+          builder: (context) => LecteurDocument(
+            nom: ressource.fichierNom ?? 'document',
+            octets: octets,
+            sousTitre: ressource.titre,
+          ),
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Erreur : ${messageErreur(e)}'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _ouverture = false);
+    }
+  }
 
   /// Le bucket étant privé, le document est téléchargé puis proposé à
   /// l'enregistrement sur le poste — pas d'ouverture par URL.
@@ -465,13 +509,21 @@ class _RessourceTileState extends ConsumerState<_RessourceTile> {
               ),
               const SizedBox(width: 8),
             ],
-            if (ressource.aUnDocument)
+            if (ressource.aUnDocument) ...[
+              OutlinedButton.icon(
+                onPressed: _ouverture ? null : _ouvrir,
+                icon: const Icon(Icons.menu_book_outlined, size: 18),
+                label: Text(_ouverture ? 'Ouverture...' : 'Ouvrir'),
+              ),
+              const SizedBox(width: 8),
               OutlinedButton.icon(
                 onPressed: _telechargement ? null : _telecharger,
                 icon: const Icon(Icons.download_outlined, size: 18),
-                label: Text(_telechargement ? 'Téléchargement...' : 'Document'),
-              )
-            else
+                label: Text(
+                  _telechargement ? 'Téléchargement...' : 'Enregistrer',
+                ),
+              ),
+            ] else
               const Text(
                 'Sans document',
                 style: TextStyle(color: AppColors.inkMuted, fontSize: 12),
