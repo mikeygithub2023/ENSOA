@@ -179,6 +179,24 @@ class _ComposerDevoirScreenState extends ConsumerState<ComposerDevoirScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // ⚠ CET ÉCRAN EST UNE ROUTE DE PLEIN ÉCRAN, pas un onglet : il porte
+    // donc lui-même son `Scaffold`, sa `SafeArea` et ses marges. Sans eux —
+    // c'était le cas jusqu'au 09/12/2026 — le bandeau du haut passait sous
+    // la barre d'état et la rangée du bas sous la barre de navigation
+    // gestuelle : l'élève voyait son chronomètre et son bouton « Remettre »
+    // amputés par le système.
+    return Scaffold(
+      backgroundColor: AppColors.canvas,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: _contenu(context),
+        ),
+      ),
+    );
+  }
+
+  Widget _contenu(BuildContext context) {
     if (_remis) return _CopieRemise(titre: widget.devoir.titre);
     if (_chargement) {
       return const Center(child: CircularProgressIndicator());
@@ -216,46 +234,53 @@ class _ComposerDevoirScreenState extends ConsumerState<ComposerDevoirScreen> {
               cochees: _cochees,
               verrouille: _remise,
               surBascule: (id) => setState(() {
-                _cochees.contains(id)
-                    ? _cochees.remove(id)
-                    : _cochees.add(id);
+                _cochees.contains(id) ? _cochees.remove(id) : _cochees.add(id);
               }),
             ),
           ),
         ),
         if (_erreur != null) ...[
           const SizedBox(height: 8),
-          Text(
-            _erreur!,
-            style: const TextStyle(color: AppColors.danger),
-          ),
+          Text(_erreur!, style: const TextStyle(color: AppColors.danger)),
         ],
         const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Une seule composition par devoir : une fois remise, la copie '
-                'ne se reprend pas.',
-                style: TextStyle(fontSize: 12, color: AppColors.inkMuted),
-              ),
+        // Sur un téléphone, l'avertissement et le bouton ne tiennent pas
+        // côte à côte : la phrase se débitait en quatre lignes étroites et le
+        // bouton était comprimé. L'un AU-DESSUS de l'autre, et le bouton
+        // prend toute la largeur — c'est le geste le plus important de
+        // l'écran, il doit se presser sans viser.
+        Text(
+          'Une seule composition par devoir : une fois remise, la copie ne '
+          'se reprend pas.',
+          style: TextStyle(
+            fontSize: 12,
+            height: 1.4,
+            color: AppColors.inkMuted,
+          ),
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            onPressed: _remise ? null : _confirmerPuisRemettre,
+            style: FilledButton.styleFrom(
+              // `minimumSize` et non une hauteur fixe : le bouton ne peut
+              // pas être plus petit que la cible tactile, mais il grandit si
+              // l'élève a choisi une grande police dans Android.
+              minimumSize: const Size.fromHeight(48),
             ),
-            const SizedBox(width: 12),
-            FilledButton.icon(
-              onPressed: _remise ? null : _confirmerPuisRemettre,
-              icon: _remise
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : const Icon(Icons.send_rounded, size: 18),
-              label: Text(_remise ? 'Envoi…' : 'Remettre la copie'),
-            ),
-          ],
+            icon: _remise
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.send_rounded, size: 18),
+            label: Text(_remise ? 'Envoi…' : 'Remettre la copie'),
+          ),
         ),
       ],
     );
@@ -290,59 +315,82 @@ class _Entete extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    // DEUX RANGÉES, et non une seule. Sur un téléphone, le titre coincé
+    // entre la flèche de retour et la pastille du chronomètre ne disposait
+    // que d'un tiers de la largeur : un intitulé de devoir s'y débitait en
+    // quatre lignes, et l'avancement en trois. Le titre et le chronomètre
+    // gardent la première rangée ; l'avancement prend la seconde, sur toute
+    // la largeur.
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        IconButton(
-          tooltip: 'Revenir à mon espace',
-          onPressed: surQuitter,
-          icon: const Icon(Icons.arrow_back_rounded),
-        ),
-        const SizedBox(width: 4),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            IconButton(
+              tooltip: 'Revenir à mon espace',
+              onPressed: surQuitter,
+              icon: const Icon(Icons.arrow_back_rounded),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
                 titre,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
-                  fontSize: 18,
+                  fontSize: 17,
+                  // 1.3 et non la valeur par défaut : voir la note sur Plus
+                  // Jakarta Sans dans `vues_ressources.dart`.
+                  height: 1.3,
+                  leadingDistribution: TextLeadingDistribution.even,
                   fontWeight: FontWeight.w800,
                   color: AppColors.ink,
                 ),
               ),
-              const SizedBox(height: 2),
-              Text(
-                '$repondues question(s) sur $total avec une réponse',
-                style: TextStyle(fontSize: 12, color: AppColors.inkMuted),
-              ),
-            ],
+            ),
+            const SizedBox(width: 10),
+            _pastille(),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          '$repondues question(s) sur $total avec une réponse',
+          style: TextStyle(
+            fontSize: 12.5,
+            height: 1.35,
+            color: AppColors.inkMuted,
           ),
         ),
-        if (restant != null)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: BoxDecoration(
-              color: _couleur.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(AppRadii.pill),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.timer_outlined, size: 16, color: _couleur),
-                const SizedBox(width: 6),
-                Text(
-                  _horloge,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    color: _couleur,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
+      ],
+    );
+  }
+
+  Widget _pastille() {
+    if (restant == null) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: _couleur.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.timer_outlined, size: 16, color: _couleur),
+          const SizedBox(width: 6),
+          Text(
+            _horloge,
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              color: _couleur,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
-      ],
+        ],
+      ),
     );
   }
 }

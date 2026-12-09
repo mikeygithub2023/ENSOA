@@ -180,7 +180,10 @@ class _Bandeau extends StatelessWidget {
                     color: Colors.white,
                     fontSize: 22,
                     fontWeight: FontWeight.w800,
-                    height: 1.2,
+                    // Voir `vue_document.dart` : 1,25 em est la hauteur
+                    // réelle des lettres, accents compris.
+                    height: 1.35,
+                    leadingDistribution: TextLeadingDistribution.even,
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -579,7 +582,10 @@ class _Tuile extends StatelessWidget {
                     fontSize: 26,
                     fontWeight: FontWeight.w800,
                     color: AppColors.ink,
-                    height: 1.1,
+                    // 1.1 rognait franchement : à 26 points, il manquait
+                    // quatre pixels sous chaque jambage.
+                    height: 1.3,
+                    leadingDistribution: TextLeadingDistribution.even,
                   ),
                 ),
                 const SizedBox(height: 2),

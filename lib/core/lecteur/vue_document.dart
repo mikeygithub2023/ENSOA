@@ -84,7 +84,14 @@ class _TitreVue extends StatelessWidget {
         style: TextStyle(
           fontSize: taille,
           fontWeight: poids,
-          height: 1.25,
+          // ⚠ 1.35, ET NON 1.25. Plus Jakarta Sans occupe déjà 1,25 em
+          // du haut d'une capitale au bas d'un jambage : à cette hauteur
+          // exacte, la ligne fait pile la taille des lettres et rogne la
+          // queue des g et des p, ainsi que l'accent des capitales. Un
+          // titre de cours est ÉCRIT EN MAJUSCULES neuf fois sur dix :
+          // c'est là que ça se voit le plus. Ne pas resserrer.
+          height: 1.35,
+          leadingDistribution: TextLeadingDistribution.even,
           color: AppColors.ink,
         ),
       ),

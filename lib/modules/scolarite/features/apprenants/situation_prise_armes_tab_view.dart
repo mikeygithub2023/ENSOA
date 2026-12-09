@@ -704,7 +704,8 @@ class _Etiquette extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontSize: 11,
-            height: 1.2,
+            height: 1.35,
+            leadingDistribution: TextLeadingDistribution.even,
             fontWeight: FontWeight.w600,
             color: couleur,
           ),
