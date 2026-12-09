@@ -213,6 +213,7 @@ class _EntityTabsViewState extends State<EntityTabsView>
 
   Widget _vue(OngletEffectif onglet) => switch (onglet) {
     OngletEffectif.priseArmes => SituationPriseArmesTabView(
+      bureau: widget.bureau,
       division: widget.division,
       classe: widget.classe,
       classesRetenues: widget.classesRetenues,

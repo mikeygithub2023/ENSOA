@@ -13,6 +13,7 @@ import '../../models/permission.dart';
 import '../../shared/widgets/common.dart';
 import '../matieres/providers/matieres_providers.dart';
 import 'arrivees_et_departs_vue.dart';
+import 'bureaux.dart';
 import 'portee_promotion.dart';
 import 'situation_du_jour.dart';
 import 'providers/absences_providers.dart';
@@ -72,13 +73,18 @@ extension _RubriqueStyle on _Rubrique {
 
 /// Situation de Prise d'Armes (SPA).
 ///
-/// Deux sous-rubriques sous un même en-tête :
+/// Deux sous-rubriques sous un même en-tête, mais pas pour tout le monde :
 ///
 ///  - « Situation du jour » — l'effectif ventilé par rubrique (présents,
 ///    permissionnaires, consultants, malades, aux arrêts, absents), calculé
-///    à partir de ce qui est déjà enregistré, sans nouvelle saisie.
+///    à partir de ce qui est déjà enregistré, sans nouvelle saisie. Les deux
+///    bureaux la tiennent, chacun pour son effectif.
 ///  - « Arrivées et départs » — les nouveaux affectés que l'école vient de
-///    recevoir, et ceux qu'elle a rendus à une autre unité.
+///    recevoir, et ceux qu'elle a rendus à une autre unité. **Aux ressources
+///    humaines seulement** : un nouvel affecté, un reversé sont des
+///    mouvements de PERSONNEL, et les deux SPA sont séparées — la Scolarité
+///    ne suit que les élèves et les stagiaires. Offerte sous la Scolarité,
+///    la sous-rubrique y montrait le travail d'un autre bureau.
 ///
 /// ⚠ UN REVERSÉ N'EST PLUS UN PRÉSENT. Il a quitté l'école : il sort de la
 /// première sous-rubrique et passe dans la seconde. La règle est écrite une
@@ -87,11 +93,17 @@ extension _RubriqueStyle on _Rubrique {
 class SituationPriseArmesTabView extends StatefulWidget {
   const SituationPriseArmesTabView({
     super.key,
+    required this.bureau,
     required this.division,
     required this.classe,
     this.classesRetenues,
     this.apprenantsRetenus,
   });
+
+  /// Le bureau d'où l'on regarde. Lui seul décide s'il y a une seconde
+  /// sous-rubrique : les mouvements du personnel sont l'affaire des
+  /// ressources humaines.
+  final Bureau bureau;
 
   /// Nulle sous « Toutes » : la vue cumule alors ce que l'utilisateur a le
   /// droit de voir, divisions confondues.
@@ -116,37 +128,45 @@ class _SituationPriseArmesTabViewState
 
   @override
   Widget build(BuildContext context) {
+    // Sous la Scolarité, il n'y a qu'une sous-rubrique : le sélecteur
+    // disparaît avec la seconde, plutôt que de rester seul avec un unique
+    // choix — un bouton qui ne choisit rien.
+    final avecMouvements = widget.bureau == Bureau.personnel;
+    final rubrique = avecMouvements ? _rubrique : _Rubrique.duJour;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SectionHeader(title: 'Situation de Prise d\'Armes'),
         const SizedBox(height: 4),
         Text(
-          switch (_rubrique) {
+          switch (rubrique) {
             _Rubrique.duJour => 'Effectif du jour — ${dateDuJour()}',
             _Rubrique.mouvements =>
               'Ce que l\'école a reçu et ce qu\'elle a rendu',
           },
           style: const TextStyle(color: AppColors.inkMuted, fontSize: 13),
         ),
-        const SizedBox(height: 12),
-        SegmentedButton<_Rubrique>(
-          segments: [
-            for (final r in _Rubrique.values)
-              ButtonSegment(
-                value: r,
-                label: Text(r.label),
-                icon: Icon(r.icone, size: 18),
-              ),
-          ],
-          selected: {_rubrique},
-          showSelectedIcon: false,
-          onSelectionChanged: (choix) =>
-              setState(() => _rubrique = choix.first),
-        ),
+        if (avecMouvements) ...[
+          const SizedBox(height: 12),
+          SegmentedButton<_Rubrique>(
+            segments: [
+              for (final r in _Rubrique.values)
+                ButtonSegment(
+                  value: r,
+                  label: Text(r.label),
+                  icon: Icon(r.icone, size: 18),
+                ),
+            ],
+            selected: {rubrique},
+            showSelectedIcon: false,
+            onSelectionChanged: (choix) =>
+                setState(() => _rubrique = choix.first),
+          ),
+        ],
         const SizedBox(height: 16),
         Expanded(
-          child: switch (_rubrique) {
+          child: switch (rubrique) {
             _Rubrique.duJour => _SituationDuJourVue(
               division: widget.division,
               classe: widget.classe,
