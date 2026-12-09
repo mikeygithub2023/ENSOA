@@ -400,15 +400,26 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
         ? const <Section>[]
         : ref.watch(sectionsParPromotionProvider(_promotionFilter!));
 
-    // Une section ne se dit pas en phases : elle traverse toutes celles de
-    // sa promotion. Elle se transmet donc aux onglets par les élèves
-    // qu'elle tient, nommément, et non par une portée de classes.
-    final apprenantsRetenus = _sectionFilter == null
+    // Ceux que les onglets ont le droit de compter, nommément.
+    //
+    // Deux règles s'y rejoignent. La première : chacun son effectif, y
+    // compris sous « Toutes » — la scolarité ne tient que ceux qui se
+    // forment, les ressources humaines que le personnel de l'école. Les
+    // onglets de situation ne manient que des identifiants et ne sauraient
+    // pas faire ce partage seuls. La seconde : une section ne se dit pas en
+    // phases, elle traverse toutes celles de sa promotion, et se transmet
+    // donc elle aussi par ceux qu'elle tient.
+    //
+    // Nul tant que l'effectif se charge : une liste vide ferait afficher un
+    // instant zéro partout, ce qui se lirait comme une réponse.
+    final apprenantsCharges = apprenantsAsync.value;
+    final apprenantsRetenus = apprenantsCharges == null
         ? null
-        : {
-            for (final a in apprenantsAsync.value ?? const <Apprenant>[])
-              if (a.sectionId == _sectionFilter) a.id,
-          };
+        : apprenantsDuBureau(
+            apprenantsCharges,
+            bureau: widget.bureau,
+            sectionRetenue: _sectionFilter,
+          );
 
     // La Division de Commandement et Logistique n'instruit personne : elle
     // n'a ni promotion ni stage où ouvrir une fiche, et pourtant son
@@ -1124,13 +1135,9 @@ extension _ListeApprenants on _ApprenantsListScreenState {
     return apprenants.where((a) {
       // Chacun son effectif, y compris sous « Toutes » : les ressources
       // humaines ne tiennent que le personnel de l'école, l'instruction et la
-      // scolarité ne tiennent que ceux qui s'y forment.
-      final estDuPersonnel = a.type == ApprenantType.personnel;
-      if (widget.bureau == Bureau.personnel
-          ? !estDuPersonnel
-          : estDuPersonnel) {
-        return false;
-      }
+      // scolarité ne tiennent que ceux qui s'y forment. Même règle que pour
+      // les onglets, écrite une fois dans `bureaux.dart`.
+      if (!duBureau(a.type, widget.bureau)) return false;
       if (_divisionFilter != null && a.divisionId != _divisionFilter) {
         return false;
       }

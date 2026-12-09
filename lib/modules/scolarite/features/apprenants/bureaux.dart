@@ -1,3 +1,4 @@
+import '../../models/apprenant.dart';
 import '../../models/classe.dart';
 import '../../models/division.dart';
 
@@ -84,6 +85,43 @@ List<Division> divisionsDuBureau(List<Division> divisions, Bureau bureau) =>
       Bureau.scolarite => divisions.where((d) => !d.tientDuPersonnel).toList(),
       Bureau.personnel => divisions.where((d) => d.tientDuPersonnel).toList(),
     };
+
+/// Cet apprenant relève-t-il du bureau où l'on se trouve ?
+///
+/// La scolarité et l'instruction ne tiennent que ceux qui se forment ; les
+/// ressources humaines ne tiennent que le personnel de l'école.
+bool duBureau(ApprenantType type, Bureau bureau) {
+  final estDuPersonnel = type == ApprenantType.personnel;
+  return bureau == Bureau.personnel ? estDuPersonnel : !estDuPersonnel;
+}
+
+/// Ceux que ce bureau tient dans la portée affichée, nommément.
+///
+/// ⚠ LA RÈGLE VAUT SOUS « TOUTES ». « Toutes » n'est pas l'absence de
+/// portée mais la plus large de celles du bureau : l'école entière **de ce
+/// bureau**. Les onglets de situation — prise d'armes, consultations,
+/// permissions, absences, locaux — ne connaissent que des identifiants ; ils
+/// ne sauraient pas, seuls, qu'un nom est celui d'un adjudant plutôt que
+/// d'un élève. Sans cette liste, la prise d'armes de la Scolarité comptait
+/// sous « Toutes » tout le personnel de l'école avec ses élèves et ses
+/// stagiaires, et annonçait un effectif que nulle division ne pouvait
+/// expliquer.
+///
+/// [sectionRetenue] restreint encore : une section traverse les phases de sa
+/// promotion, elle ne se dit donc pas en classes mais par ceux qu'elle
+/// tient.
+Set<String> apprenantsDuBureau(
+  List<Apprenant> apprenants, {
+  required Bureau bureau,
+  String? sectionRetenue,
+}) {
+  return {
+    for (final a in apprenants)
+      if (duBureau(a.type, bureau) &&
+          (sectionRetenue == null || a.sectionId == sectionRetenue))
+        a.id,
+  };
+}
 
 /// Cette portée permet-elle d'ouvrir une fiche — à la main ou par import ?
 ///

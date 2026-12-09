@@ -19,6 +19,7 @@ import 'package:sig_ensoa/models/profil.dart';
 import 'package:sig_ensoa/modules/logistique/data/models/notification_item.dart';
 import 'package:sig_ensoa/modules/logistique/data/repositories/misc_providers.dart';
 import 'package:sig_ensoa/modules/scolarite/features/apprenants/bureaux.dart';
+import 'package:sig_ensoa/modules/scolarite/models/apprenant.dart';
 import 'package:sig_ensoa/modules/scolarite/features/apprenants/entity_tabs.dart';
 
 class _SansNotification extends NotificationsNotifier {
@@ -64,6 +65,8 @@ Future<void> _ouvrirLeMenu(WidgetTester tester, Size taille) async {
 }
 
 void main() {
+  epreuvesDuPartageParBureau();
+
   group('les onglets de chaque bureau', () {
     test("l'instruction ne reçoit que la notation", () {
       expect(ongletsDuBureau(Bureau.instruction, avecClasse: true), [
@@ -265,6 +268,81 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+  });
+}
+
+/// L'effectif que chaque bureau tient, sous « Toutes » comme ailleurs.
+///
+/// La prise d'armes de la Scolarité annonçait 459 militaires là où les trois
+/// divisions de formation n'en totalisaient que 203 : sous « Toutes », les
+/// onglets de situation recevaient l'école entière, personnel compris. Ils
+/// ne manient que des identifiants et ne pouvaient pas faire le partage
+/// eux-mêmes ; c'est l'écran qui le leur dit désormais, par
+/// `apprenantsDuBureau`.
+Apprenant _personne(
+  String id,
+  ApprenantType type, {
+  String? sectionId,
+}) => Apprenant(
+  id: id,
+  divisionId: 'div',
+  type: type,
+  nom: 'NOM',
+  prenom: id,
+  statut: ApprenantStatut.actif,
+  sectionId: sectionId,
+);
+
+final _ecole = <Apprenant>[
+  _personne('e1', ApprenantType.eleve, sectionId: 's1'),
+  _personne('e2', ApprenantType.eleve, sectionId: 's2'),
+  _personne('st1', ApprenantType.stagiaire),
+  _personne('p1', ApprenantType.personnel),
+  _personne('p2', ApprenantType.personnel, sectionId: 's1'),
+];
+
+void epreuvesDuPartageParBureau() {
+  group('chacun son effectif', () {
+    test('la scolarité ne tient que les élèves et les stagiaires', () {
+      expect(
+        apprenantsDuBureau(_ecole, bureau: Bureau.scolarite),
+        {'e1', 'e2', 'st1'},
+      );
+    });
+
+    test('les ressources humaines ne tiennent que le personnel', () {
+      expect(
+        apprenantsDuBureau(_ecole, bureau: Bureau.personnel),
+        {'p1', 'p2'},
+      );
+    });
+
+    test('l\'instruction ne tient pas le personnel non plus', () {
+      expect(
+        apprenantsDuBureau(_ecole, bureau: Bureau.instruction),
+        {'e1', 'e2', 'st1'},
+      );
+    });
+
+    test('la section retenue restreint encore, sans mêler les bureaux', () {
+      // 'p2' est dans la même section que 'e1' : la section ne doit pas le
+      // ramener dans la scolarité.
+      expect(
+        apprenantsDuBureau(
+          _ecole,
+          bureau: Bureau.scolarite,
+          sectionRetenue: 's1',
+        ),
+        {'e1'},
+      );
+    });
+
+    test('aucun bureau ne tient l\'école entière', () {
+      final scolarite = apprenantsDuBureau(_ecole, bureau: Bureau.scolarite);
+      final personnel = apprenantsDuBureau(_ecole, bureau: Bureau.personnel);
+      expect(scolarite.intersection(personnel), isEmpty);
+      expect(scolarite.length + personnel.length, _ecole.length);
     });
   });
 }
