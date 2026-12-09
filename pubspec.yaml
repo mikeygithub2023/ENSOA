@@ -42,6 +42,14 @@ dependencies:
   printing: ^5.14.3
   excel: ^4.0.6
   file_picker: ^10.3.4
+
+  # Lire un document Office dans l'application, sans rien envoyer dehors :
+  # un .docx, un .pptx et un .xlsx sont une archive ZIP de fichiers XML.
+  # Les deux étaient déjà là, tirés par `excel` et `printing` ; les
+  # déclarer ne change aucune version résolue, mais nous autorise à les
+  # appeler nous-mêmes.
+  archive: ^3.6.1
+  xml: ^6.6.1
   image_picker: ^1.1.2
 
   # Notifications poussées — Android seulement : Firebase Messaging ne couvre

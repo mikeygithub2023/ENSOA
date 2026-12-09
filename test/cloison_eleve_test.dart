@@ -154,7 +154,13 @@ void main() {
     // grandir. Ce qui doit alerter, c'est un bond — le signe qu'on a tiré
     // tout un pan de l'ERP d'un seul import.
     //
-    // Repères du 01/12/2026, après la refonte de l'espace élève (tableau de
+    // Repères du 09/12/2026, après le lecteur de documents — Word,
+    // PowerPoint, Excel, PDF, images et texte, lus dans l'application :
+    // **64 fichiers, 10 898 lignes**. Le plafond des lignes passe de
+    // 12 000 à 14 000 : les sept fichiers du lecteur sont une addition
+    // VOULUE, et un plafond doit laisser respirer, non talonner.
+    //
+    // Avant lui, au 01/12/2026, après la refonte de l'espace élève (tableau de
     // bord, statistiques, orientations, menu des cinq rubriques) :
     // **57 fichiers, 9 149 lignes** — contre 53 et 7 206 juste avant. Avant
     // que « Ma situation » cesse de réemployer la fiche des cadres, le seul
@@ -165,16 +171,16 @@ void main() {
         lessThan(90),
         reason:
             'La fermeture de l’application élève compte ${eleve.length} '
-            'fichiers, contre 57 au 01/12/2026. Un import a probablement '
+            'fichiers, contre 64 au 09/12/2026. Un import a probablement '
             'ramené tout un pan de l’ERP.',
       );
       final total = lignes(eleve);
       expect(
         total,
-        lessThan(12000),
+        lessThan(14000),
         reason:
             'La fermeture de l’application élève pèse $total lignes, contre '
-            '9 149 au 01/12/2026. Si cette croissance est voulue, relevez le '
+            '10 898 au 09/12/2026. Si cette croissance est voulue, relevez le '
             'plafond ET ce commentaire — mais vérifiez d’abord ce qui est '
             'entré.',
       );

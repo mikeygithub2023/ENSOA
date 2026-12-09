@@ -21,6 +21,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import 'package:sig_ensoa/core/erreurs.dart';
+import 'package:sig_ensoa/core/lecteur/lecteur_document.dart';
 import 'package:sig_ensoa/core/theme.dart' hide AlertLevel, AlertLevelColor;
 import '../../models/cours.dart';
 import '../../shared/widgets/common.dart';
@@ -161,15 +162,39 @@ class CarteRessource extends ConsumerStatefulWidget {
 }
 
 class _CarteRessourceState extends ConsumerState<CarteRessource> {
-  bool _telechargement = false;
+  bool _ouverture = false;
 
-  Future<void> _telecharger() async {
+  /// Télécharge le document, puis l'ouvre dans le lecteur de
+  /// l'application.
+  ///
+  /// ⚠ LES OCTETS ÉTAIENT JETÉS. Cette méthode téléchargeait le document
+  /// et n'en faisait rien : l'élève voyait « Téléchargement… », puis plus
+  /// rien. C'est la moitié qui manquait — celle qui montre le cours.
+  ///
+  /// Le fichier ne touche pas le disque : il reste en mémoire, le temps de
+  /// la lecture. Rien à nettoyer ensuite, et rien qui survive à la
+  /// fermeture de l'application sur un téléphone qui n'est pas celui de
+  /// l'élève.
+  Future<void> _ouvrir() async {
     final chemin = widget.ressource.fichierPath;
-    if (chemin == null) return;
+    if (chemin == null || _ouverture) return;
     final messager = ScaffoldMessenger.of(context);
-    setState(() => _telechargement = true);
+    final navigateur = Navigator.of(context);
+    setState(() => _ouverture = true);
     try {
-      await ref.read(coursRepositoryProvider).telechargerDocument(chemin);
+      final octets = await ref
+          .read(coursRepositoryProvider)
+          .telechargerDocument(chemin);
+      if (!mounted) return;
+      await navigateur.push(
+        MaterialPageRoute<void>(
+          builder: (context) => LecteurDocument(
+            nom: widget.ressource.fichierNom ?? 'document',
+            octets: octets,
+            sousTitre: widget.ressource.titre,
+          ),
+        ),
+      );
     } catch (e) {
       messager.showSnackBar(
         SnackBar(
@@ -178,7 +203,7 @@ class _CarteRessourceState extends ConsumerState<CarteRessource> {
         ),
       );
     } finally {
-      if (mounted) setState(() => _telechargement = false);
+      if (mounted) setState(() => _ouverture = false);
     }
   }
 
@@ -267,17 +292,17 @@ class _CarteRessourceState extends ConsumerState<CarteRessource> {
               width: double.infinity,
               height: 44,
               child: FilledButton.icon(
-                onPressed: _telechargement ? null : _telecharger,
+                onPressed: _ouverture ? null : _ouvrir,
                 icon: Icon(
-                  _telechargement
+                  _ouverture
                       ? Icons.hourglass_top_rounded
-                      : Icons.download_rounded,
+                      : Icons.menu_book_rounded,
                   size: 18,
                 ),
                 label: Text(
-                  _telechargement
-                      ? 'Téléchargement…'
-                      : (ressource.fichierNom ?? 'Télécharger le document'),
+                  _ouverture
+                      ? 'Ouverture…'
+                      : (ressource.fichierNom ?? 'Ouvrir le document'),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
