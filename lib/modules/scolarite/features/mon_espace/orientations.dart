@@ -125,9 +125,7 @@ List<OrientationEleve> orientationsDeLeleve({
   // `!remise` donnait une condition qu'aucune épreuve ne pouvait distinguer,
   // donc une condition que personne ne saurait corriger si elle devenait
   // fausse.
-  final ouvertes = aRendre
-      .where((d) => parDevoir.containsKey(d.id))
-      .toList();
+  final ouvertes = aRendre.where((d) => parDevoir.containsKey(d.id)).toList();
 
   final horsDelai = aRendre.where((d) {
     final remise = d.dateRemise;
@@ -154,7 +152,9 @@ List<OrientationEleve> orientationsDeLeleve({
   final nonJustifiees = absences.where((a) => !a.justifiee).length;
 
   final recents = cours
-      .where((c) => jour.difference(_jourDe(c.createdAt)).inDays <= joursDepotRecent)
+      .where(
+        (c) => jour.difference(_jourDe(c.createdAt)).inDays <= joursDepotRecent,
+      )
       .length;
 
   final trouvees = <OrientationEleve>[];
@@ -212,10 +212,13 @@ List<OrientationEleve> orientationsDeLeleve({
           '${proches.length} devoirs sont à rendre bientôt',
         ),
         detail: switch (reste) {
-          0 => 'Le plus proche est à rendre aujourd’hui : « ${proches.first.titre} ».',
-          1 => 'Le plus proche est à rendre demain : « ${proches.first.titre} ».',
-          _ => 'Le plus proche est à rendre dans $reste jours : '
-              '« ${proches.first.titre} ».',
+          0 =>
+            'Le plus proche est à rendre aujourd’hui : « ${proches.first.titre} ».',
+          1 =>
+            'Le plus proche est à rendre demain : « ${proches.first.titre} ».',
+          _ =>
+            'Le plus proche est à rendre dans $reste jours : '
+                '« ${proches.first.titre} ».',
         },
         mene: RubriqueEleve.devoirs,
       ),
@@ -268,7 +271,12 @@ List<OrientationEleve> orientationsDeLeleve({
           'Un cours a été déposé cette semaine',
           '$recents cours ont été déposés cette semaine',
         ),
-        detail: 'Téléchargez le document pendant que vous avez du réseau.',
+        // Le document se LIT dans l'application ; il ne se range pas dans
+        // le téléphone. La même promesse fausse traînait sur l'écran des
+        // cours — corrigée là aussi.
+        detail:
+            "Ouvrez le document pendant que vous avez du réseau : il "
+            "n'est pas conservé dans l'appareil.",
         mene: RubriqueEleve.cours,
       ),
     );
@@ -376,9 +384,7 @@ AvancementEleve avancementDeLeleve({
 
   return AvancementEleve(
     cours: ressources.where((r) => r.type == TypeRessource.cours).length,
-    exercices: ressources
-        .where((r) => r.type == TypeRessource.exercice)
-        .length,
+    exercices: ressources.where((r) => r.type == TypeRessource.exercice).length,
     devoirs: devoirs.length,
     devoirsRemis: devoirs.where((d) => remises.contains(d.id)).length,
     devoirsEnCours: devoirs.where((d) => ouvertes.contains(d.id)).length,

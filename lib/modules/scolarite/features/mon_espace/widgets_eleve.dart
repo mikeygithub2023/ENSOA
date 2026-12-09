@@ -87,7 +87,9 @@ class CarteStat extends StatelessWidget {
             libelle,
             style: const TextStyle(
               fontSize: 12,
-              height: 1.25,
+              // Voir `vues_ressources.dart` : 1.25 rogne les jambages.
+              height: 1.35,
+              leadingDistribution: TextLeadingDistribution.even,
               fontWeight: FontWeight.w600,
               color: AppColors.ink,
             ),
@@ -306,7 +308,8 @@ class AnneauProgression extends StatelessWidget {
                 sousCentre,
                 style: TextStyle(
                   fontSize: 10,
-                  height: 1.2,
+                  height: 1.35,
+                  leadingDistribution: TextLeadingDistribution.even,
                   fontWeight: FontWeight.w600,
                   color: Colors.white.withValues(alpha: 0.72),
                 ),
@@ -401,7 +404,8 @@ class CarteOrientation extends StatelessWidget {
                   orientation.titre,
                   style: const TextStyle(
                     fontSize: 14,
-                    height: 1.25,
+                    height: 1.35,
+                    leadingDistribution: TextLeadingDistribution.even,
                     fontWeight: FontWeight.w800,
                     color: AppColors.ink,
                   ),

@@ -136,5 +136,21 @@ void main() {
       expect(find.text('Calibre 5,56'), findsOneWidget);
       expect(find.text('Fin.'), findsOneWidget);
     });
+
+    // Relevé sur le téléphone de l'utilisateur le 09/12/2026 : un fichier
+    // sans octets, nommé .pdf, partait au moteur de rendu, qui échouait
+    // sur « RangeError (length) … range is empty: 0 ». L'élève lisait un
+    // message de repli qui parlait de mot de passe — c'est-à-dire une
+    // fausse piste. Le vide se nomme maintenant, et avant d'essayer.
+    testWidgets("un document VIDE dit qu'il est vide", (tester) async {
+      await _ouvrir(tester, nom: 'cours.pdf', octets: Uint8List(0));
+
+      expect(find.textContaining('vide'), findsOneWidget);
+      expect(find.textContaining('déposer à nouveau'), findsOneWidget);
+      // La fausse piste ne doit plus paraître.
+      expect(find.textContaining('mot de passe'), findsNothing);
+      // Et jamais le texte de l'erreur technique.
+      expect(find.textContaining('RangeError'), findsNothing);
+    });
   });
 }

@@ -147,6 +147,24 @@ class _LecteurDocumentState extends State<LecteurDocument> {
   }
 
   Widget _corps() {
+    // UN FICHIER VIDE EST LE CAS LE PLUS TROMPEUR, et il arrive : le
+    // dépôt a échoué, ou l'objet déposé a été écrasé par une version
+    // sans octets. L'extension dit encore « .pdf », le lecteur essaie,
+    // et le moteur de rendu échoue sur une erreur d'indice que personne
+    // ne peut interpréter — relevée sur le téléphone le 09/12/2026 :
+    //   RangeError (length): Invalid value: Valid value range is empty: 0
+    //   #0  PdfPreviewRaster._raster (package:printing/.../raster.dart)
+    // On tranche AVANT d'essayer, et on dit quoi faire.
+    if (widget.octets.isEmpty) {
+      return const _Echec(
+        message:
+            "Ce document est vide : il ne contient aucun octet. Le "
+            "dépôt n'a pas abouti, ou le fichier a été remplacé par une "
+            "version vide. Demandez à votre instructeur de le déposer à "
+            "nouveau.",
+      );
+    }
+
     if (_format == FormatLu.pdf) {
       // `PdfPreview` rend les pages l'une après l'autre, à la demande : un
       // cours de deux cents pages ne tient pas en mémoire d'un bloc.
@@ -159,8 +177,10 @@ class _LecteurDocumentState extends State<LecteurDocument> {
         loadingWidget: const Center(child: CircularProgressIndicator()),
         onError: (context, erreur) => _Echec(
           message:
-              'Ce PDF n\'a pas pu être affiché : il est peut-être protégé '
-              'par un mot de passe, ou incomplet.',
+              "Ce PDF n'a pas pu être affiché "
+              "(${_poids(widget.octets.length)}). Il est tronqué, protégé "
+              "par un mot de passe, ou ce n'est pas un PDF malgré son nom. "
+              "Signalez-le à votre instructeur avec le nom du fichier.",
         ),
       );
     }
@@ -171,9 +191,8 @@ class _LecteurDocumentState extends State<LecteurDocument> {
         child: Center(
           child: Image.memory(
             widget.octets,
-            errorBuilder: (context, _, _) => const _Echec(
-              message: 'Cette image n\'a pas pu être affichée.',
-            ),
+            errorBuilder: (context, _, _) =>
+                const _Echec(message: 'Cette image n\'a pas pu être affichée.'),
           ),
         ),
       );

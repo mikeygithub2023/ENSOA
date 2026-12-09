@@ -25,7 +25,9 @@ import 'package:sig_ensoa/core/lecteur/lecteur_document.dart';
 import 'package:sig_ensoa/core/theme.dart' hide AlertLevel, AlertLevelColor;
 import '../../models/cours.dart';
 import '../../shared/widgets/common.dart';
+import '../../models/classe.dart';
 import '../cours/providers/cours_providers.dart';
+import '../matieres/providers/matieres_providers.dart';
 import 'adresses.dart';
 import 'data/espace_eleve_repository.dart';
 import 'providers/espace_eleve_providers.dart';
@@ -110,8 +112,9 @@ class MesRessourcesVue extends ConsumerWidget {
             Text(
               switch (type) {
                 TypeRessource.cours =>
-                  'Téléchargez le document pendant que vous avez du réseau : '
-                      'il reste ensuite dans votre téléphone.',
+                  "Ouvrez le document pour le lire ici même. Il vous faut "
+                      "du réseau à ce moment-là : il n'est pas conservé dans "
+                      "l'appareil.",
                 TypeRessource.exercice =>
                   "Les applications proposées à la suite d'un cours. Elles ne "
                       "sont pas notées.",
@@ -250,7 +253,12 @@ class _CarteRessourceState extends ConsumerState<CarteRessource> {
                       ressource.titre,
                       style: const TextStyle(
                         fontSize: 14.5,
-                        height: 1.25,
+                        // ⚠ 1.35, ET NON 1.25. Plus Jakarta Sans occupe déjà
+                        // 1,25 em de la capitale au jambage : une ligne de
+                        // cette hauteur exacte rogne la queue des g et des p,
+                        // et l'accent des capitales. Ne pas resserrer.
+                        height: 1.35,
+                        leadingDistribution: TextLeadingDistribution.even,
                         fontWeight: FontWeight.w800,
                         color: AppColors.ink,
                       ),
@@ -360,10 +368,24 @@ class MesDevoirsVue extends ConsumerWidget {
     final parDevoir = {for (final c in mesCompositions) c.devoirId: c};
 
     if (devoirs.isEmpty) {
-      return const EmptyState(
-        message:
-            "Aucun devoir ne vous est demandé pour l'instant. Vous le "
-            "verrez ici dès qu'un instructeur en dépose un.",
+      // L'écran NOMME la phase. Un devoir déposé sur une autre phase que
+      // la sienne n'est pas destiné à cet élève et ne lui paraîtra jamais :
+      // en disant à quelle phase il est rattaché, l'écran laisse voir
+      // d'un coup d'oeil que le devoir a été déposé ailleurs, au lieu de
+      // laisser croire à une panne.
+      final classes = ref.watch(classesListProvider).value ?? const <Classe>[];
+      final phase = classes
+          .where((c) => c.id == classeId)
+          .map((c) => c.nom)
+          .firstOrNull;
+      return EmptyState(
+        message: phase == null
+            ? "Aucun devoir ne vous est demandé pour l'instant. Vous le "
+                  "verrez ici dès qu'un instructeur en dépose un."
+            : "Aucun devoir n'est demandé à $phase pour l'instant. Vous le "
+                  "verrez ici dès qu'un instructeur en dépose un POUR VOTRE "
+                  "PHASE : un devoir déposé sur une autre ne vous est pas "
+                  "destiné.",
         icon: Icons.assignment_outlined,
       );
     }
@@ -467,124 +489,136 @@ class CarteDevoir extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AppRadii.card),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(width: 4, color: teinte),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            devoir.titre,
-                            style: const TextStyle(
-                              fontSize: 14.5,
-                              height: 1.25,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        StatusChip(
-                          label: remis
-                              ? 'Remis'
-                              : commence
-                              ? 'Commencé'
-                              : depasse
-                              ? 'Hors délai'
-                              : 'À rendre',
-                          level: remis
-                              ? AlertLevel.success
-                              : commence
-                              ? AlertLevel.warning
-                              : depasse
-                              ? AlertLevel.critical
-                              : AlertLevel.info,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    _Faits(
-                      lignes: [
-                        if (remise != null)
-                          (
-                            Icons.event_outlined,
-                            'À rendre le ${_jourFmt.format(remise)}',
-                          ),
-                        if (devoir.dureeLabel != null)
-                          (
-                            Icons.timer_outlined,
-                            'Temps imparti : ${devoir.dureeLabel}',
-                          ),
-                        if (remis && composition?.remisLe != null)
-                          (
-                            Icons.check_circle_outline,
-                            'Remis le ${_dateFmt.format(composition!.remisLe!)}',
-                          ),
-                      ],
-                    ),
-                    if (commence) ...[
-                      const SizedBox(height: 10),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.warning.withValues(alpha: 0.10),
-                          borderRadius: BorderRadius.circular(
-                            AppRadii.control,
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.timer_outlined,
-                              size: 16,
-                              color: AppColors.warning,
-                            ),
-                            const SizedBox(width: 8),
-                            const Expanded(
-                              child: Text(
-                                'Composition commencée : le temps court déjà.',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.warning,
-                                ),
+        // ⚠ `IntrinsicHeight` N'EST PAS UNE DÉCORATION. Sans lui, le
+        // `stretch` ci-dessous demande au filet de couleur de s'étirer
+        // sur la hauteur de la rangée — or dans une liste qui défile,
+        // cette hauteur est INFINIE. En développement l'assertion le dit ;
+        // dans l'application compilée, les assertions sont muettes et la
+        // carte se pose avec une hauteur absurde : elle s'affiche de
+        // travers, ou pas du tout. Voir `vue_document.dart`, même motif.
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(width: 4, color: teinte),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              devoir.titre,
+                              style: const TextStyle(
+                                fontSize: 14.5,
+                                // Même raison que pour le titre d'un cours.
+                                height: 1.35,
+                                leadingDistribution:
+                                    TextLeadingDistribution.even,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.ink,
                               ),
                             ),
-                          ],
-                        ),
-                      ),
-                    ],
-                    if (!remis) ...[
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 46,
-                        child: FilledButton.icon(
-                          onPressed: () => context.push(
-                            AdressesEspaceEleve.devoir,
-                            extra: devoir,
                           ),
-                          icon: const Icon(Icons.edit_note_rounded, size: 19),
-                          label: Text(commence ? 'Reprendre' : 'Composer'),
-                        ),
+                          const SizedBox(width: 8),
+                          StatusChip(
+                            label: remis
+                                ? 'Remis'
+                                : commence
+                                ? 'Commencé'
+                                : depasse
+                                ? 'Hors délai'
+                                : 'À rendre',
+                            level: remis
+                                ? AlertLevel.success
+                                : commence
+                                ? AlertLevel.warning
+                                : depasse
+                                ? AlertLevel.critical
+                                : AlertLevel.info,
+                          ),
+                        ],
                       ),
+                      const SizedBox(height: 8),
+                      _Faits(
+                        lignes: [
+                          if (remise != null)
+                            (
+                              Icons.event_outlined,
+                              'À rendre le ${_jourFmt.format(remise)}',
+                            ),
+                          if (devoir.dureeLabel != null)
+                            (
+                              Icons.timer_outlined,
+                              'Temps imparti : ${devoir.dureeLabel}',
+                            ),
+                          if (remis && composition?.remisLe != null)
+                            (
+                              Icons.check_circle_outline,
+                              'Remis le ${_dateFmt.format(composition!.remisLe!)}',
+                            ),
+                        ],
+                      ),
+                      if (commence) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.warning.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(
+                              AppRadii.control,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.timer_outlined,
+                                size: 16,
+                                color: AppColors.warning,
+                              ),
+                              const SizedBox(width: 8),
+                              const Expanded(
+                                child: Text(
+                                  'Composition commencée : le temps court déjà.',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.warning,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      if (!remis) ...[
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 46,
+                          child: FilledButton.icon(
+                            onPressed: () => context.push(
+                              AdressesEspaceEleve.devoir,
+                              extra: devoir,
+                            ),
+                            icon: const Icon(Icons.edit_note_rounded, size: 19),
+                            label: Text(commence ? 'Reprendre' : 'Composer'),
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

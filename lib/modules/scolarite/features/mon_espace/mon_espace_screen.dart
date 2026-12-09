@@ -244,7 +244,10 @@ class _Bandeau extends StatelessWidget {
                       titre ?? 'Espace Élève',
                       style: const TextStyle(
                         fontSize: 15,
-                        height: 1.2,
+                        // « É » porte un accent : à 1.2, il se rogne par le haut
+                        // autant que les jambages par le bas.
+                        height: 1.35,
+                        leadingDistribution: TextLeadingDistribution.even,
                         fontWeight: FontWeight.w800,
                         color: Colors.white,
                       ),

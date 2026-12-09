@@ -260,7 +260,8 @@ class _Entete extends ConsumerWidget {
                       '${apprenant.prenom} ${apprenant.nom}'.trim(),
                       style: const TextStyle(
                         fontSize: 19,
-                        height: 1.2,
+                        height: 1.35,
+                        leadingDistribution: TextLeadingDistribution.even,
                         fontWeight: FontWeight.w800,
                         color: Colors.white,
                       ),
