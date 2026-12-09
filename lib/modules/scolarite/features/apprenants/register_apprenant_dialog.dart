@@ -43,18 +43,17 @@ const _groupeSanguinOptions = [
   'O-',
 ];
 
+/// Les étapes de la boîte, nommées plutôt que numérotées.
+///
+/// « Carrière militaire » ne paraît que sur une fiche de personnel : un rang
+/// ne dirait donc plus laquelle, la liste changeant d'une fiche à l'autre.
+enum _Etape { identite, carriere, filiation, urgence, formation, recap }
+
 class _StepDef {
-  const _StepDef(this.label);
+  const _StepDef(this.id, this.label);
+  final _Etape id;
   final String label;
 }
-
-const _steps = <_StepDef>[
-  _StepDef('Identité'),
-  _StepDef('Filiation'),
-  _StepDef('Urgence & santé'),
-  _StepDef('Formation civile'),
-  _StepDef('Récapitulatif'),
-];
 
 /// Ouvre le formulaire d'enregistrement d'une fiche — reprend les rubriques
 /// de la fiche signalétique papier (DFS), réparties en étapes. Le type, la
@@ -144,6 +143,26 @@ class _RegisterApprenantDialogState
   final _qualificationCtrl = TextEditingController();
   final _permisCtrl = TextEditingController();
 
+  // --- L'état nominatif de la DORH ---------------------------------------
+  // Il n'arrivait que par l'import du classeur Excel : une catégorie fausse,
+  // un mécano mal lu, une date de retraite absente ne se corrigeaient qu'en
+  // réimportant tout.
+  final _codeGradeCtrl = TextEditingController();
+  final _mecanoCtrl = TextEditingController();
+  final _emploiTenuCtrl = TextEditingController();
+  final _diplomeMilitaireCtrl = TextEditingController();
+  final _domaineCtrl = TextEditingController();
+  final _diplomeCivilCtrl = TextEditingController();
+  final _matriculeSoldeCtrl = TextEditingController();
+  final _regieDorhCtrl = TextEditingController();
+  final _regieSoldeCtrl = TextEditingController();
+  final _observationsCtrl = TextEditingController();
+  String? _categorie;
+  DateTime? _dateDebutService;
+  DateTime? _dateNomination;
+  DateTime? _dateRetraite;
+  DateTime? _diplomeMilitaireObtenuLe;
+
   // --- Ce qui n'existe que pour un nouvel affecté ---------------------------
   final _serviceCtrl = TextEditingController();
   final _referenceCtrl = TextEditingController();
@@ -189,6 +208,41 @@ class _RegisterApprenantDialogState
     ClasseType.stage => 'stagiaire',
     null => 'personnel',
   };
+
+  /// Cette fiche tient-elle un état nominatif ?
+  ///
+  /// Le personnel de l'école arrive avec le sien — catégorie, mécano, dates
+  /// de carrière, régies, emploi tenu. Un élève en formation n'en porte
+  /// rien : lui ouvrir l'étape allongerait d'une page l'inscription d'une
+  /// promotion entière, pour des champs qui resteraient vides. Le stagiaire
+  /// suit l'élève : sa fiche relève de la Scolarité, pas du bureau RH.
+  bool get _tientUnEtatNominatif => _typeFiche == 'personnel';
+
+  /// Les étapes de cette fiche-ci.
+  List<_StepDef> get _steps => [
+    const _StepDef(_Etape.identite, 'Identité'),
+    if (_tientUnEtatNominatif)
+      const _StepDef(_Etape.carriere, 'Carrière militaire'),
+    const _StepDef(_Etape.filiation, 'Filiation'),
+    const _StepDef(_Etape.urgence, 'Urgence & santé'),
+    const _StepDef(_Etape.formation, 'Formation'),
+    const _StepDef(_Etape.recap, 'Récapitulatif'),
+  ];
+
+  /// OFF, SOF, MDR — et la catégorie déjà portée par la fiche si elle n'en
+  /// est pas une. Les listes reçues en ont parfois d'autres ; une liste
+  /// fermée les perdrait à la première correction.
+  List<String> get _categoriesProposees {
+    const connues = ['OFF', 'SOF', 'MDR'];
+    final existante = widget.existing?.categorie?.trim();
+    return [
+      ...connues,
+      if (existante != null &&
+          existante.isNotEmpty &&
+          !connues.contains(existante))
+        existante,
+    ];
+  }
 
   /// La promotion où l'élève est inscrit, d'où qu'on la tienne : de
   /// l'écran qui a ouvert le formulaire, de la fiche qu'on modifie, ou de
@@ -244,6 +298,26 @@ class _RegisterApprenantDialogState
     _poidsCtrl.text = existing.poidsKg?.toString() ?? '';
     _qualificationCtrl.text = existing.qualification ?? '';
     _permisCtrl.text = existing.permisConduire ?? '';
+
+    // ⚠ L'état nominatif se reprend TOUJOURS, même quand l'étape ne paraît
+    // pas — fiche d'élève ou de stagiaire. La modification écrit maintenant
+    // ces colonnes : un champ laissé vide les effacerait, et c'est
+    // exactement la panne que le partage des colonnes avait arrêtée.
+    _categorie = existing.categorie;
+    _codeGradeCtrl.text = existing.codeGrade?.toString() ?? '';
+    _mecanoCtrl.text = existing.numeroMecano ?? '';
+    _emploiTenuCtrl.text = existing.emploiTenu ?? '';
+    _dateDebutService = existing.dateDebutService;
+    _dateNomination = existing.dateNomination;
+    _dateRetraite = existing.dateRetraite;
+    _diplomeMilitaireCtrl.text = existing.diplomeMilitaire ?? '';
+    _diplomeMilitaireObtenuLe = existing.diplomeMilitaireObtenuLe;
+    _domaineCtrl.text = existing.domaine ?? '';
+    _diplomeCivilCtrl.text = existing.diplomeCivil ?? '';
+    _matriculeSoldeCtrl.text = existing.matriculeSolde ?? '';
+    _regieDorhCtrl.text = existing.regieDorh ?? '';
+    _regieSoldeCtrl.text = existing.regieSolde ?? '';
+    _observationsCtrl.text = existing.observations ?? '';
     _dateNaissance = existing.dateNaissance;
     _situationMatrimoniale = existing.situationMatrimoniale;
     _sexe = existing.sexe;
@@ -348,6 +422,16 @@ class _RegisterApprenantDialogState
       _poidsCtrl,
       _qualificationCtrl,
       _permisCtrl,
+      _codeGradeCtrl,
+      _mecanoCtrl,
+      _emploiTenuCtrl,
+      _diplomeMilitaireCtrl,
+      _domaineCtrl,
+      _diplomeCivilCtrl,
+      _matriculeSoldeCtrl,
+      _regieDorhCtrl,
+      _regieSoldeCtrl,
+      _observationsCtrl,
       _serviceCtrl,
       _referenceCtrl,
       _observationAffectationCtrl,
@@ -522,6 +606,25 @@ class _RegisterApprenantDialogState
       groupeSanguin: _groupeSanguin,
       qualification: _emptyToNull(_qualificationCtrl.text),
       permisConduire: _emptyToNull(_permisCtrl.text),
+      // L'état nominatif part TOUJOURS, même d'une fiche qui n'a pas
+      // l'étape : ce sont alors les valeurs lues à l'ouverture, réécrites à
+      // l'identique. Les omettre reviendrait à les effacer, puisque la
+      // modification tient désormais ces colonnes.
+      categorie: _categorie,
+      codeGrade: int.tryParse(_codeGradeCtrl.text.trim()),
+      numeroMecano: _emptyToNull(_mecanoCtrl.text),
+      dateDebutService: _dateDebutService,
+      dateNomination: _dateNomination,
+      dateRetraite: _dateRetraite,
+      emploiTenu: _emptyToNull(_emploiTenuCtrl.text),
+      diplomeMilitaire: _emptyToNull(_diplomeMilitaireCtrl.text),
+      diplomeMilitaireObtenuLe: _diplomeMilitaireObtenuLe,
+      domaine: _emptyToNull(_domaineCtrl.text),
+      diplomeCivil: _emptyToNull(_diplomeCivilCtrl.text),
+      matriculeSolde: _emptyToNull(_matriculeSoldeCtrl.text),
+      regieDorh: _emptyToNull(_regieDorhCtrl.text),
+      regieSolde: _emptyToNull(_regieSoldeCtrl.text),
+      observations: _emptyToNull(_observationsCtrl.text),
       // Le titre ne se donne qu'à l'ouverture de la fiche. En modification,
       // on reporte ce qui est déjà en base : le brouillon dit alors la vérité
       // sur la fiche, et le récapitulatif avec lui.
@@ -812,8 +915,8 @@ class _RegisterApprenantDialogState
   }
 
   Widget _buildStepContent(int step) {
-    switch (step) {
-      case 0:
+    switch (_steps[step].id) {
+      case _Etape.identite:
         return Column(
           key: const ValueKey('step-identite'),
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -988,7 +1091,9 @@ class _RegisterApprenantDialogState
             ),
           ],
         );
-      case 1:
+      case _Etape.carriere:
+        return _buildCarriereContent();
+      case _Etape.filiation:
         return Column(
           key: const ValueKey('step-filiation'),
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1035,7 +1140,7 @@ class _RegisterApprenantDialogState
             ]),
           ],
         );
-      case 2:
+      case _Etape.urgence:
         return Column(
           key: const ValueKey('step-urgence-sante'),
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1082,11 +1187,50 @@ class _RegisterApprenantDialogState
             ),
           ],
         );
-      case 3:
+      case _Etape.formation:
         return Column(
           key: const ValueKey('step-formation'),
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (_tientUnEtatNominatif) ...[
+              const _SubSectionLabel('Formation militaire'),
+              _FieldRow([
+                TextFormField(
+                  controller: _diplomeMilitaireCtrl,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(
+                    labelText: 'Diplôme militaire',
+                  ),
+                ),
+                _DatePickerField(
+                  label: 'Obtenu le',
+                  value: _diplomeMilitaireObtenuLe,
+                  onChanged: (date) =>
+                      setState(() => _diplomeMilitaireObtenuLe = date),
+                ),
+              ]),
+              _FieldRow([
+                TextFormField(
+                  controller: _domaineCtrl,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(
+                    labelText: 'Domaine de spécialité',
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 20),
+              const _SubSectionLabel('Formation civile'),
+              _FieldRow([
+                TextFormField(
+                  controller: _diplomeCivilCtrl,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(
+                    labelText: 'Diplôme civil',
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 8),
+            ],
             const _SubSectionLabel('Diplôme(s)'),
             if (_selectedDiplomes.isEmpty)
               const Text(
@@ -1127,10 +1271,128 @@ class _RegisterApprenantDialogState
             ]),
           ],
         );
-      default:
+      case _Etape.recap:
         return _buildRecapContent();
     }
   }
+
+  /// L'état nominatif, tel que la DORH le tient.
+  ///
+  /// Ce qu'on n'y trouve pas, et pourquoi : l'unité d'appartenance, la
+  /// position statutaire et le service d'affectation suivent les MOUVEMENTS
+  /// du personnel — affectation, mise à disposition, reversement —, qu'un
+  /// déclencheur serveur reporte sur la fiche. Les saisir ici laisserait la
+  /// fiche contredire son journal, et le mouvement suivant écraserait la
+  /// saisie sans prévenir.
+  Widget _buildCarriereContent() {
+    return Column(
+      key: const ValueKey('step-carriere'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _FieldRow([
+          DropdownButtonFormField<String?>(
+            isExpanded: true,
+            initialValue: _categorie,
+            decoration: const InputDecoration(labelText: 'Catégorie'),
+            items: [
+              const DropdownMenuItem<String?>(child: Text('Non renseignée')),
+              for (final c in _categoriesProposees)
+                DropdownMenuItem<String?>(
+                  value: c,
+                  child: Text(libelleCategorie(c) ?? c),
+                ),
+            ],
+            onChanged: (value) => setState(() => _categorie = value),
+          ),
+          TextFormField(
+            controller: _codeGradeCtrl,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'Code grade DORH'),
+            validator: (v) {
+              final texte = (v ?? '').trim();
+              if (texte.isEmpty || int.tryParse(texte) != null) return null;
+              return 'Un nombre, ou rien';
+            },
+          ),
+        ]),
+        _FieldRow([
+          TextFormField(
+            controller: _mecanoCtrl,
+            decoration: const InputDecoration(
+              labelText: 'N° mécanographique',
+            ),
+          ),
+          TextFormField(
+            controller: _emploiTenuCtrl,
+            textCapitalization: TextCapitalization.characters,
+            decoration: const InputDecoration(labelText: 'Emploi tenu'),
+          ),
+        ]),
+        _FieldRow([
+          _DatePickerField(
+            label: 'Début de service',
+            value: _dateDebutService,
+            onChanged: (date) => setState(() => _dateDebutService = date),
+          ),
+          _DatePickerField(
+            label: 'Nomination au grade',
+            value: _dateNomination,
+            onChanged: (date) => setState(() => _dateNomination = date),
+          ),
+        ]),
+        _FieldRow([
+          _DatePickerField(
+            label: 'Départ à la retraite',
+            value: _dateRetraite,
+            // Elle tombe des dizaines d'années devant : le calendrier doit
+            // pouvoir l'atteindre, là où une date de naissance s'arrête à
+            // aujourd'hui.
+            lastDate: DateTime(2100),
+            onChanged: (date) => setState(() => _dateRetraite = date),
+          ),
+        ]),
+        const SizedBox(height: 20),
+        const _SubSectionLabel('Solde et régie'),
+        _FieldRow([
+          TextFormField(
+            controller: _matriculeSoldeCtrl,
+            decoration: const InputDecoration(labelText: 'Matricule solde'),
+          ),
+          TextFormField(
+            controller: _regieDorhCtrl,
+            textCapitalization: TextCapitalization.characters,
+            decoration: const InputDecoration(labelText: 'Régie DORH'),
+          ),
+          TextFormField(
+            controller: _regieSoldeCtrl,
+            textCapitalization: TextCapitalization.characters,
+            decoration: const InputDecoration(labelText: 'Régie solde'),
+          ),
+        ]),
+        const SizedBox(height: 20),
+        const _SubSectionLabel('Observations'),
+        TextFormField(
+          controller: _observationsCtrl,
+          maxLines: 3,
+          decoration: const InputDecoration(
+            labelText: 'Observations (colonne OBS de l\'état nominatif)',
+          ),
+        ),
+        const SizedBox(height: 16),
+        const Text(
+          'L\'unité d\'appartenance, la position statutaire et le service '
+          'd\'affectation ne se saisissent pas ici : ils suivent les '
+          'mouvements du personnel. Pour les changer, enregistrez un '
+          'mouvement depuis la fiche — il dit aussi quand et par quel texte.',
+          style: TextStyle(color: AppColors.inkMuted, fontSize: 12),
+        ),
+      ],
+    );
+  }
+
+  /// Une date comme le récapitulatif la lit, ou un tiret.
+  static String _jourLu(DateTime? jour) =>
+      jour == null ? '—' : DateFormat('dd/MM/yyyy').format(jour);
 
   Widget _buildRecapContent() {
     final draft = _buildDraft();
@@ -1178,6 +1440,29 @@ class _RegisterApprenantDialogState
             'E-mail': draft.email ?? '—',
           },
         ),
+        if (_tientUnEtatNominatif) ...[
+          _RecapSection(
+            title: 'Carrière militaire',
+            rows: {
+              'Catégorie': libelleCategorie(draft.categorie) ?? '—',
+              'Code grade DORH': draft.codeGrade?.toString() ?? '—',
+              'N° mécanographique': draft.numeroMecano ?? '—',
+              'Emploi tenu': draft.emploiTenu ?? '—',
+              'Début de service': _jourLu(draft.dateDebutService),
+              'Nomination au grade': _jourLu(draft.dateNomination),
+              'Départ à la retraite': _jourLu(draft.dateRetraite),
+            },
+          ),
+          _RecapSection(
+            title: 'Solde et régie',
+            rows: {
+              'Matricule solde': draft.matriculeSolde ?? '—',
+              'Régie DORH': draft.regieDorh ?? '—',
+              'Régie solde': draft.regieSolde ?? '—',
+              'Observations': draft.observations ?? '—',
+            },
+          ),
+        ],
         _RecapSection(
           title: 'Filiation',
           rows: {
@@ -1200,8 +1485,14 @@ class _RegisterApprenantDialogState
           },
         ),
         _RecapSection(
-          title: 'Formation civile',
+          title: 'Formation',
           rows: {
+            if (_tientUnEtatNominatif) ...{
+              'Diplôme militaire': draft.diplomeMilitaire ?? '—',
+              'Obtenu le': _jourLu(draft.diplomeMilitaireObtenuLe),
+              'Domaine de spécialité': draft.domaine ?? '—',
+              'Diplôme civil': draft.diplomeCivil ?? '—',
+            },
             'Diplôme(s)': draft.diplomes.isEmpty
                 ? '—'
                 : draft.diplomes.join(', '),

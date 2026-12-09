@@ -209,7 +209,7 @@ class ApprenantDraft {
   }
 
   /// Les colonnes que la boîte « Modifier une fiche » tient réellement : les
-  /// rubriques de la fiche signalétique, réparties sur ses cinq étapes.
+  /// rubriques de la fiche signalétique, et l'état nominatif du personnel.
   ///
   /// Un `null` y est une décision de l'agent — effacer un numéro de
   /// téléphone, retirer un groupe sanguin saisi par erreur —, et doit donc
@@ -242,32 +242,22 @@ class ApprenantDraft {
     'groupe_sanguin',
     'qualification',
     'permis_conduire',
-  };
-
-  /// Les colonnes qu'aucun formulaire de fiche ne remplit — l'état nominatif
-  /// que la DORH tient d'un militaire, et deux cas voisins.
-  ///
-  /// Elles n'ont que deux sources : l'import de l'état nominatif (Excel), qui
-  /// crée les fiches, et les déclencheurs serveur qui suivent les mouvements
-  /// du personnel (position statutaire, service, unité). La boîte
-  /// « Modifier » n'en sait rien : elle ne doit donc rien en dire.
-  ///
-  /// S'y ajoutent :
-  ///   · `nouvel_affecte`, qui se donne à l'ouverture de la fiche et
-  ///     s'éteint par [ApprenantsRepository.marquerAncienPersonnel] — un
-  ///     titre ne se retire pas en corrigeant un téléphone ;
-  ///   · `contact`, vestige qu'aucun écran ne remplit plus : ce que la base
-  ///     en garde encore n'a pas à être effacé par une modification.
-  static const colonnesDeCarriere = <String>{
+    // --- L'état nominatif, depuis que la boîte le tient -------------------
+    // Ces colonnes n'arrivaient que par l'import du classeur de la DORH :
+    // une donnée fausse ne se corrigeait qu'en réimportant tout. L'étape
+    // « Carrière militaire » les saisit désormais, pour le personnel.
+    //
+    // ⚠ Elles ne sont sans danger ici qu'à une condition : la boîte doit
+    // les PRÉREMPLIR à chaque ouverture, même quand elle ne les montre pas
+    // (fiche d'élève ou de stagiaire, qui n'a pas l'étape). Sans ce report,
+    // une correction de téléphone les renverrait à `null` — la panne même
+    // que `colonnesDeCarriere` avait été créée pour arrêter.
     'categorie',
     'code_grade',
     'numero_mecano',
     'date_debut_service',
     'date_nomination',
     'date_retraite',
-    'position_statutaire',
-    'nouvel_affecte',
-    'service_affectation',
     'emploi_tenu',
     'diplome_militaire',
     'diplome_militaire_obtenu_le',
@@ -276,8 +266,31 @@ class ApprenantDraft {
     'regie_dorh',
     'regie_solde',
     'matricule_solde',
-    'unite',
     'observations',
+  };
+
+  /// Les colonnes qu'aucun formulaire de fiche ne remplit.
+  ///
+  /// Elles ont une autre source que la saisie, et la boîte « Modifier » n'en
+  /// sait rien : elle ne doit donc rien en dire. Y figurent :
+  ///   · la position statutaire, le service et l'unité, que les mouvements
+  ///     du personnel écrivent par un déclencheur ;
+  ///   · `nouvel_affecte`, qui se donne à l'ouverture de la fiche et
+  ///     s'éteint par [ApprenantsRepository.marquerAncienPersonnel] — un
+  ///     titre ne se retire pas en corrigeant un téléphone ;
+  ///   · `contact`, vestige qu'aucun écran ne remplit plus : ce que la base
+  ///     en garde encore n'a pas à être effacé par une modification.
+  static const colonnesDeCarriere = <String>{
+    // La position statutaire, le service et l'unité suivent les MOUVEMENTS
+    // du personnel — affectation, mise à disposition, reversement — et un
+    // déclencheur serveur les écrit. Les faire saisir à la main laisserait
+    // la fiche contredire son journal, et le mouvement suivant écraserait
+    // la saisie sans prévenir. On les change en inscrivant un mouvement,
+    // qui dit aussi quand et par quel texte.
+    'position_statutaire',
+    'service_affectation',
+    'unite',
+    'nouvel_affecte',
     'contact',
   };
 
@@ -444,8 +457,9 @@ class ApprenantsRepository {
 
   /// Modifie une fiche sans toucher à ce que le formulaire ne tient pas :
   /// l'écriture est limitée aux colonnes de la fiche signalétique
-  /// ([ApprenantDraft.toUpdateJson]). L'état nominatif de la DORH reste en
-  /// place — il ne vient pas d'ici.
+  /// ([ApprenantDraft.toUpdateJson]). Ce que le formulaire ne tient pas —
+  /// position statutaire, service, unité — reste en place : cela vient des
+  /// mouvements du personnel, pas d'ici.
   Future<void> updateApprenant(String apprenantId, ApprenantDraft draft) async {
     await scolarite
         .from('apprenants')
