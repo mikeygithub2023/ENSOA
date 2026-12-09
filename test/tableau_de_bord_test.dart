@@ -209,7 +209,11 @@ void main() {
   testWidgets('les deux tableaux se lisent sans se répéter', (tester) async {
     await _ouvrir(tester, const Size(1680, 1400));
 
-    expect(find.text('SCOLARITÉ'), findsOneWidget);
+    // « Effectifs », et non « Scolarité » : le bloc compte l'école entière,
+    // personnel du cadre compris. Le bureau de la Scolarité ne tient que
+    // ceux qui se forment, et c'est le menu de gauche qui porte son nom.
+    expect(find.text('EFFECTIFS'), findsOneWidget);
+    expect(find.text('SCOLARITÉ'), findsNothing);
     expect(find.text('SOUTIEN TECHNIQUE'), findsOneWidget);
     expect(find.text('Division de Formation Initiale'), findsOneWidget);
     expect(find.text('Alertes prioritaires'), findsOneWidget);

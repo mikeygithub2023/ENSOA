@@ -52,9 +52,13 @@ class AccueilScreen extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _Bandeau(date: aujourdhui, profil: profil),
+          // « Effectifs », et non « Scolarité » : ce bloc compte l'école
+          // entière, le personnel du cadre avec les élèves et les stagiaires.
+          // Le bureau de la Scolarité, lui, ne tient que ceux qui se forment
+          // — c'est le menu de gauche qui porte ce nom-là, à juste titre.
           if (profil.releveDeLaScolarite) ...[
             const SizedBox(height: 24),
-            const _TitreSection('Scolarité'),
+            const _TitreSection('Effectifs'),
             const SizedBox(height: 14),
             const _BlocScolarite(),
             // La répartition mêle les divisions : elle reste à ceux qui ont
@@ -143,7 +147,7 @@ class _Bandeau extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final modules = [
-      if (profil.releveDeLaScolarite) 'Scolarité',
+      if (profil.releveDeLaScolarite) 'Effectifs',
       if (profil.releveDuSoutienTechnique) 'Soutien technique',
     ];
 
