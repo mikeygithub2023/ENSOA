@@ -298,9 +298,19 @@ class _CarteRessourceState extends ConsumerState<CarteRessource> {
           if (ressource.aUnDocument)
             SizedBox(
               width: double.infinity,
-              height: 44,
               child: FilledButton.icon(
                 onPressed: _ouverture ? null : _ouvrir,
+                style: FilledButton.styleFrom(
+                  // ⚠ `minimumSize`, ET JAMAIS UNE HAUTEUR FIXE. Une
+                  // hauteur fixe impose au libellé une boîte trop courte :
+                  // la ligne s'arrête à la base des capitales et TRANCHE ce
+                  // qui descend — la jambe d'un p, une parenthèse. Vu sur
+                  // le téléphone le 09/12/2026 : le libellé
+                  // « ETAT DES DISTRIBUTIONS (1).pdf » était coupé net sous
+                  // la ligne de base. `minimumSize` garde la cible tactile
+                  // sans brider le texte.
+                  minimumSize: const Size.fromHeight(48),
+                ),
                 icon: Icon(
                   _ouverture
                       ? Icons.hourglass_top_rounded
@@ -602,8 +612,11 @@ class CarteDevoir extends StatelessWidget {
                         const SizedBox(height: 12),
                         SizedBox(
                           width: double.infinity,
-                          height: 46,
                           child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              // Même raison que le bouton du document.
+                              minimumSize: const Size.fromHeight(48),
+                            ),
                             onPressed: () => context.push(
                               AdressesEspaceEleve.devoir,
                               extra: devoir,
