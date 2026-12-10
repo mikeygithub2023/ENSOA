@@ -202,8 +202,8 @@ class ActiviteDetailScreen extends ConsumerWidget {
                     _infoTile(
                       context,
                       Icons.event_outlined,
-                      'Date',
-                      df.format(current.dateActivite),
+                      current.surPlusieursJours ? 'Dates' : 'Date',
+                      current.periode(df.format),
                     ),
                     if (current.lieu != null)
                       _infoTile(

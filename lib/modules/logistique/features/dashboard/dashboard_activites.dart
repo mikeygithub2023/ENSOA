@@ -46,9 +46,11 @@ class DashboardActivites extends ConsumerWidget {
     final enCours = vivantes
         .where((a) => a.statut != StatutActivite.terminee)
         .length;
-    final aVenir =
-        vivantes.where((a) => a.dateActivite.isAfter(DateTime.now())).toList()
-          ..sort((a, b) => a.dateActivite.compareTo(b.dateActivite));
+    // ⚠ C'EST LA FIN QUI DIT SI UNE ACTIVITÉ EST PASSÉE. Une revue
+    // commencée hier et qui dure jusqu'à demain est toujours devant nous ;
+    // se fier à son début la ferait disparaître le jour où elle commence.
+    final aVenir = vivantes.where((a) => a.fin.isAfter(DateTime.now())).toList()
+      ..sort((a, b) => a.dateActivite.compareTo(b.dateActivite));
 
     final suivies = taches
         .where((t) => t.statut != StatutTache.annulee)
@@ -85,7 +87,7 @@ class DashboardActivites extends ConsumerWidget {
         ),
       for (final a in aVenir.take(3))
         Alerte(
-          '${jour.format(a.dateActivite)} — ${a.titre}',
+          '${a.periode(jour.format)} — ${a.titre}',
           versActivites,
           icone: Icons.event_rounded,
         ),

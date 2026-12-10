@@ -34,6 +34,12 @@ class _ActiviteFormDialogState extends ConsumerState<ActiviteFormDialog> {
   late DateTime _date =
       widget.activite?.dateActivite.toLocal() ??
       DateTime.now().add(const Duration(days: 1));
+
+  /// La fin, quand l'activité dure plus d'un instant. Nulle par défaut :
+  /// la plupart des activités tiennent sur une seule date, et imposer une
+  /// fin obligerait à la saisir pour rien.
+  late DateTime? _dateFin = widget.activite?.dateFin?.toLocal();
+
   bool _envoi = false;
 
   bool get _correction => widget.activite != null;
@@ -62,16 +68,52 @@ class _ActiviteFormDialogState extends ConsumerState<ActiviteFormDialog> {
       context: context,
       initialTime: TimeOfDay.fromDateTime(_date),
     );
-    setState(
-      () => _date = DateTime(
+    setState(() {
+      _date = DateTime(
         date.year,
         date.month,
         date.day,
         heure?.hour ?? 8,
         heure?.minute ?? 0,
+      );
+      // Un début repoussé au-delà de la fin laisserait une plage à
+      // l'envers, que la base refuse. La fin suit.
+      if (_dateFin != null && _dateFin!.isBefore(_date)) _dateFin = _date;
+    });
+  }
+
+  Future<void> _choisirDateFin() async {
+    final depart = _dateFin ?? _date.add(const Duration(days: 1));
+    final date = await showDatePicker(
+      context: context,
+      initialDate: depart.isBefore(_date) ? _date : depart,
+      // ⚠ LA FIN NE PRÉCÈDE JAMAIS LE DÉBUT. La base le refuse aussi
+      // (`activite_plage_coherente`), mais une erreur serveur à l'écran
+      // vaut toujours moins qu'un choix impossible à faire.
+      firstDate: DateTime(_date.year, _date.month, _date.day),
+      lastDate: DateTime.now().add(const Duration(days: 730)),
+    );
+    if (date == null || !mounted) return;
+    final heure = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(depart),
+    );
+    setState(
+      () => _dateFin = DateTime(
+        date.year,
+        date.month,
+        date.day,
+        heure?.hour ?? 17,
+        heure?.minute ?? 0,
       ),
     );
   }
+
+  String _quand(DateTime d) =>
+      '${d.day.toString().padLeft(2, '0')}/'
+      '${d.month.toString().padLeft(2, '0')}/${d.year} à '
+      '${d.hour.toString().padLeft(2, '0')}:'
+      '${d.minute.toString().padLeft(2, '0')}';
 
   @override
   Widget build(BuildContext context) {
@@ -110,12 +152,43 @@ class _ActiviteFormDialogState extends ConsumerState<ActiviteFormDialog> {
                 onTap: _choisirDate,
                 child: InputDecorator(
                   decoration: const InputDecoration(
-                    labelText: 'Date et heure de l\'activité',
+                    labelText: 'Début — date et heure',
                   ),
                   child: Row(
                     children: [
                       Expanded(child: Text(df)),
                       const Icon(Icons.calendar_today_outlined, size: 18),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              InkWell(
+                onTap: _choisirDateFin,
+                child: InputDecorator(
+                  decoration: InputDecoration(
+                    labelText: "Fin — si l'activité dure plusieurs jours",
+                    helperText: _dateFin == null
+                        ? "L'activité tient sur sa seule date de début."
+                        : null,
+                    // De quoi revenir à une activité d'un seul jour : sans
+                    // cela, une fin posée par erreur ne s'enlèverait plus.
+                    suffixIcon: _dateFin == null
+                        ? null
+                        : IconButton(
+                            tooltip: 'Retirer la fin',
+                            icon: const Icon(Icons.close, size: 18),
+                            onPressed: () => setState(() => _dateFin = null),
+                          ),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _dateFin == null ? 'Aucune' : _quand(_dateFin!),
+                        ),
+                      ),
+                      const Icon(Icons.event_outlined, size: 18),
                     ],
                   ),
                 ),
@@ -153,6 +226,7 @@ class _ActiviteFormDialogState extends ConsumerState<ActiviteFormDialog> {
           titre: _titreCtrl.text.trim(),
           description: description,
           dateActivite: _date,
+          dateFin: _dateFin,
           lieu: lieu,
         );
       } else {
@@ -160,6 +234,7 @@ class _ActiviteFormDialogState extends ConsumerState<ActiviteFormDialog> {
           titre: _titreCtrl.text.trim(),
           description: description,
           dateActivite: _date,
+          dateFin: _dateFin,
           lieu: lieu,
         );
       }

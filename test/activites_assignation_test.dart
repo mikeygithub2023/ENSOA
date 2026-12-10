@@ -13,8 +13,8 @@ void main() {
     acteur: acteur,
     profilPersonnaliseId: profil,
     profilPersonnaliseLibelle: libelle,
-    assigneA: nom.isEmpty ? null : 'u1',
-    assigneNom: nom,
+    assignes: nom.isEmpty ? const [] : const ['u1'],
+    assignesNoms: nom.isEmpty ? const [] : [nom],
     description: 'Faire le plein',
   );
 

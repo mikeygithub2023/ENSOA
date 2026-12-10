@@ -29,7 +29,10 @@ List<Activite> activitesDeLaCellule(
     maintenant.day,
   );
   return activites.where((a) {
-    final d = a.dateActivite.toLocal();
+    // ⚠ C'EST LA FIN QUI COMPTE, pas le début : une activité de trois
+    // jours commencée hier reste à faire aujourd'hui, et sortirait de la
+    // liste dès son premier jour si l'on regardait sa date de début.
+    final d = a.fin.toLocal();
     return activiteVivante(a) &&
         !DateTime(d.year, d.month, d.day).isBefore(aujourdhui);
   }).toList()..sort((a, b) => a.dateActivite.compareTo(b.dateActivite));
@@ -173,7 +176,7 @@ class _CarteActivite extends ConsumerWidget {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '${df.format(activite.dateActivite.toLocal())}'
+                            '${activite.periode(df.format)}'
                             '${activite.lieu != null ? ' · ${activite.lieu}' : ''}',
                             style: TextStyle(
                               color: theme.colorScheme.onSurfaceVariant,

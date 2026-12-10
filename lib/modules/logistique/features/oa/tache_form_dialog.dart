@@ -55,14 +55,39 @@ class _TacheFormDialogState extends ConsumerState<TacheFormDialog> {
       ? _cleProfil(widget.tache!.profilPersonnaliseId!)
       : _cleActeur(widget.tache?.acteur ?? ActeurTache.st);
 
-  /// La personne désignée, dans le service ou seule.
-  late String? _personne = widget.tache?.assigneA;
+  /// Les personnes désignées, dans le service ou seules.
+  ///
+  /// ⚠ UNE SEULE TÂCHE POUR TOUTES. Le premier qui la déclare faite la
+  /// ferme pour les autres — règle voulue, et dite à l'écran sous la
+  /// liste, pour que personne ne la découvre après coup.
+  late List<String> _personnes = [...?widget.tache?.assignes];
 
   late DateTime? _dateLimite = widget.tache?.dateLimite;
   bool _envoi = false;
   String? _erreurPersonnel;
 
   bool get _correction => widget.tache != null;
+
+  /// Ce que l'Officier Adjoint doit savoir AVANT d'envoyer, pas après.
+  static const String _noteUneSeuleTache =
+      'Une seule tâche pour toutes : le premier qui la déclare faite la '
+      'ferme pour les autres.';
+
+  /// Le nom d'un compte, ou rien si la liste ne le connaît pas — un compte
+  /// désactivé depuis que la tâche a été écrite, par exemple.
+  String _nomDe(String id, List<PersonneAssignable> personnes) {
+    for (final p in personnes) {
+      if (p.id == id) return p.nom;
+    }
+    // La tâche garde les noms qu'elle avait : mieux vaut un nom périmé
+    // qu'un identifiant à l'écran.
+    final tache = widget.tache;
+    if (tache != null) {
+      final i = tache.assignes.indexOf(id);
+      if (i >= 0 && i < tache.assignesNoms.length) return tache.assignesNoms[i];
+    }
+    return 'Compte retiré';
+  }
 
   ActeurTache? get _acteurChoisi => _service.startsWith('acteur:')
       ? ActeurTache.values.firstWhere((a) => _cleActeur(a) == _service)
@@ -136,7 +161,7 @@ class _TacheFormDialogState extends ConsumerState<TacheFormDialog> {
                 selected: {_destination},
                 onSelectionChanged: (s) => setState(() {
                   _destination = s.first;
-                  _personne = null;
+                  _personnes = [];
                   _personnelCtrl.clear();
                   _erreurPersonnel = null;
                 }),
@@ -166,59 +191,94 @@ class _TacheFormDialogState extends ConsumerState<TacheFormDialog> {
                   ],
                   onChanged: (v) => setState(() {
                     _service = v ?? _service;
-                    // Une personne d'un autre service ne suit pas.
-                    _personne = null;
+                    // Les personnes d'un autre service ne suivent pas.
+                    _personnes = [];
                   }),
                 ),
                 const SizedBox(height: 12),
-                DropdownButtonFormField<String?>(
-                  // La clé suit le service : changer de service repart
-                  // d'une liste neuve.
-                  key: ValueKey('personne-$_service'),
-                  isExpanded: true,
-                  initialValue: duService.any((p) => p.id == _personne)
-                      ? _personne
-                      : null,
+                InputDecorator(
                   decoration: InputDecoration(
-                    labelText: 'Personne du service (facultatif)',
+                    labelText: 'Personnes du service (facultatif)',
                     helperText: duService.isEmpty
                         ? 'Aucun compte rattaché à ce service.'
-                        : null,
+                        : _personnes.isEmpty
+                        ? 'Aucune cochée : la tâche va à tout le service.'
+                        : _noteUneSeuleTache,
                   ),
-                  items: [
-                    const DropdownMenuItem<String?>(
-                      value: null,
-                      child: Text('Tout le service'),
-                    ),
-                    for (final p in duService)
-                      DropdownMenuItem<String?>(
-                        value: p.id,
-                        child: Text(p.nom, overflow: TextOverflow.ellipsis),
-                      ),
-                  ],
-                  onChanged: (v) => setState(() => _personne = v),
+                  child: duService.isEmpty
+                      ? const Text('—')
+                      : Wrap(
+                          spacing: 6,
+                          runSpacing: 2,
+                          children: [
+                            for (final p in duService)
+                              FilterChip(
+                                label: Text(p.nom),
+                                selected: _personnes.contains(p.id),
+                                onSelected: (pris) => setState(() {
+                                  pris
+                                      ? _personnes.add(p.id)
+                                      : _personnes.remove(p.id);
+                                }),
+                              ),
+                          ],
+                        ),
                 ),
               ] else
-                LayoutBuilder(
-                  builder: (context, contraintes) => DropdownMenu<String>(
-                    controller: _personnelCtrl,
-                    width: contraintes.maxWidth,
-                    menuHeight: 320,
-                    enableFilter: true,
-                    requestFocusOnTap: true,
-                    initialSelection: _personne,
-                    label: const Text("Personnel de l'école"),
-                    hintText: 'Tapez un nom',
-                    errorText: _erreurPersonnel,
-                    dropdownMenuEntries: [
-                      for (final p in personnes)
-                        DropdownMenuEntry(value: p.id, label: p.nom),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    LayoutBuilder(
+                      builder: (context, contraintes) => DropdownMenu<String>(
+                        controller: _personnelCtrl,
+                        width: contraintes.maxWidth,
+                        menuHeight: 320,
+                        enableFilter: true,
+                        requestFocusOnTap: true,
+                        label: const Text("Ajouter quelqu'un de l'école"),
+                        hintText: 'Tapez un nom',
+                        errorText: _erreurPersonnel,
+                        dropdownMenuEntries: [
+                          // Ceux déjà pris ne sont plus proposés : on ne
+                          // désigne pas deux fois la même personne.
+                          for (final p in personnes)
+                            if (!_personnes.contains(p.id))
+                              DropdownMenuEntry(value: p.id, label: p.nom),
+                        ],
+                        onSelected: (v) => setState(() {
+                          if (v != null) _personnes.add(v);
+                          _erreurPersonnel = null;
+                          // Le champ se vide pour la suivante.
+                          _personnelCtrl.clear();
+                        }),
+                      ),
+                    ),
+                    if (_personnes.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 2,
+                        children: [
+                          for (final id in _personnes)
+                            InputChip(
+                              label: Text(_nomDe(id, personnes)),
+                              onDeleted: () =>
+                                  setState(() => _personnes.remove(id)),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        _noteUneSeuleTache,
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 1.35,
+                          leadingDistribution: TextLeadingDistribution.even,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
                     ],
-                    onSelected: (v) => setState(() {
-                      _personne = v;
-                      _erreurPersonnel = null;
-                    }),
-                  ),
+                  ],
                 ),
               const SizedBox(height: 12),
               TextFormField(
@@ -270,11 +330,11 @@ class _TacheFormDialogState extends ConsumerState<TacheFormDialog> {
 
   Future<void> _submit() async {
     final versPersonnel = _destination == _Destination.personnel;
-    if (versPersonnel && _personne == null) {
-      setState(() => _erreurPersonnel = 'Choisissez la personne dans la liste');
+    if (versPersonnel && _personnes.isEmpty) {
+      setState(() => _erreurPersonnel = 'Choisissez au moins une personne');
     }
     if (!validerFormulaire(context, _formKey)) return;
-    if (versPersonnel && _personne == null) return;
+    if (versPersonnel && _personnes.isEmpty) return;
     setState(() => _envoi = true);
     final user = ref.read(sessionProvider)!.user;
 
@@ -283,10 +343,10 @@ class _TacheFormDialogState extends ConsumerState<TacheFormDialog> {
     final personnes =
         ref.read(personnesPourTachesProvider).value ??
         const <PersonneAssignable>[];
-    String? nomPersonne;
-    for (final p in personnes) {
-      if (p.id == _personne) nomPersonne = p.nom;
-    }
+    final nomsChoisis = [
+      for (final id in _personnes) _nomDe(id, personnes),
+    ].where((n) => n.isNotEmpty).toList();
+    final nomPersonne = nomsChoisis.isEmpty ? null : nomsChoisis.join(', ');
     final nomService =
         acteur?.label ??
         (profilId == null
@@ -307,7 +367,7 @@ class _TacheFormDialogState extends ConsumerState<TacheFormDialog> {
               id: widget.tache!.id,
               acteur: acteur,
               profilPersonnaliseId: profilId,
-              assigneA: _personne,
+              assignes: _personnes,
               description: _descriptionCtrl.text.trim(),
               dateLimite: _dateLimite,
             );
@@ -318,7 +378,7 @@ class _TacheFormDialogState extends ConsumerState<TacheFormDialog> {
               activiteId: widget.activite.id,
               acteur: acteur,
               profilPersonnaliseId: profilId,
-              assigneA: _personne,
+              assignes: _personnes,
               description: _descriptionCtrl.text.trim(),
               dateLimite: _dateLimite,
               titreActivite: widget.activite.titre,

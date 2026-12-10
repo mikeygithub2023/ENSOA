@@ -135,6 +135,11 @@ class Activite {
   final String titre;
   final String? description;
   final DateTime dateActivite;
+
+  /// La fin, quand l'activité dure plus d'un instant — une revue, un stage,
+  /// une permission de détente. Nulle pour ce qui tient sur une seule date.
+  final DateTime? dateFin;
+
   final String? lieu;
   final StatutActivite statut;
   final String creePar;
@@ -145,11 +150,39 @@ class Activite {
     required this.titre,
     this.description,
     required this.dateActivite,
+    this.dateFin,
     this.lieu,
     this.statut = StatutActivite.planifiee,
     required this.creePar,
     required this.creeLe,
   });
+
+  /// Le moment où l'activité cesse. Sans plage, c'est sa date.
+  ///
+  /// ⚠ C'EST CETTE DATE QUI DIT SI UNE ACTIVITÉ EST PASSÉE, jamais
+  /// [dateActivite] : une revue commencée hier et qui dure jusqu'à demain
+  /// est toujours en cours, et disparaîtrait des listes si l'on se fiait à
+  /// son début.
+  DateTime get fin => dateFin ?? dateActivite;
+
+  bool get surPlusieursJours {
+    final f = dateFin;
+    if (f == null) return false;
+    final d = dateActivite.toLocal();
+    final a = f.toLocal();
+    return d.year != a.year || d.month != a.month || d.day != a.day;
+  }
+
+  /// « 12/12/2026 », ou « du 12/12/2026 au 15/12/2026 ».
+  ///
+  /// Le formateur est passé par l'appelant : chaque écran a le sien, l'un
+  /// avec l'heure, l'autre sans, et il n'y a pas de raison de les unifier
+  /// ici.
+  String periode(String Function(DateTime) format) {
+    if (!surPlusieursJours) return format(dateActivite.toLocal());
+    return 'du ${format(dateActivite.toLocal())} '
+        'au ${format(dateFin!.toLocal())}';
+  }
 }
 
 class TacheActivite {
@@ -168,11 +201,16 @@ class TacheActivite {
   /// afficherait un identifiant.
   final String? profilPersonnaliseLibelle;
 
-  /// La personne désignée : dans le service, ou seule, sans service.
-  final String? assigneA;
+  /// Les personnes désignées : dans le service, ou seules, sans service.
+  ///
+  /// ⚠ UNE SEULE TÂCHE, PLUSIEURS DESTINATAIRES. Le premier qui la
+  /// déclare faite la ferme pour tout le monde — c'est la règle voulue, et
+  /// c'est lui que [termineePar] retient.
+  final List<String> assignes;
 
-  /// Son nom, recopié par la base.
-  final String assigneNom;
+  /// Leurs noms, recopiés par la base, dans le même ordre. Gardés même
+  /// quand un compte disparaît : la tâche dit encore à qui elle allait.
+  final List<String> assignesNoms;
 
   final String description;
   final DateTime? dateLimite;
@@ -188,8 +226,8 @@ class TacheActivite {
     this.acteur,
     this.profilPersonnaliseId,
     this.profilPersonnaliseLibelle,
-    this.assigneA,
-    this.assigneNom = '',
+    this.assignes = const [],
+    this.assignesNoms = const [],
     required this.description,
     this.dateLimite,
     this.statut = StatutTache.aFaire,
@@ -205,11 +243,27 @@ class TacheActivite {
       profilPersonnaliseLibelle ??
       (profilPersonnaliseId != null ? 'Service retiré' : null);
 
-  /// Comment on nomme son destinataire à l'écran : le service, la personne,
-  /// ou les deux.
+  /// Le premier destinataire nommé, celui que la base recopie dans
+  /// `assigne_a`. Nul quand la tâche va à un service entier.
+  String? get assigneA => assignes.isEmpty ? null : assignes.first;
+
+  /// Les noms des destinataires, prêts à lire : « DUPONT », « DUPONT et
+  /// MARTIN », « DUPONT, MARTIN et DIALLO ».
+  String get nomsDesAssignes {
+    final noms = assignesNoms.where((n) => n.trim().isNotEmpty).toList();
+    if (noms.isEmpty) return '';
+    if (noms.length == 1) return noms.first;
+    return '${noms.sublist(0, noms.length - 1).join(', ')} et ${noms.last}';
+  }
+
+  /// Cette tâche m'attend-elle ?
+  bool mAttend(String? moi) => moi != null && assignes.contains(moi);
+
+  /// Comment on nomme son destinataire à l'écran : le service, les
+  /// personnes, ou les deux.
   String get destinataire {
     final s = service;
-    final p = assigneNom.trim();
+    final p = nomsDesAssignes;
     if (s != null && p.isNotEmpty) return '$s — $p';
     if (p.isNotEmpty) return p;
     return s ?? 'Destinataire retiré';

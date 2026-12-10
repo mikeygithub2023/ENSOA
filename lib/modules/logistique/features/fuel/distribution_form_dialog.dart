@@ -193,10 +193,7 @@ class _DistributionFormDialogState
                         child: Row(
                           children: [
                             Expanded(child: Text(_dateLue)),
-                            const Icon(
-                              Icons.calendar_today_outlined,
-                              size: 18,
-                            ),
+                            const Icon(Icons.calendar_today_outlined, size: 18),
                           ],
                         ),
                       ),

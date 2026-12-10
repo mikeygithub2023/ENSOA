@@ -63,8 +63,8 @@ class _Taches extends TachesNotifier {
       id: '3',
       activiteId: 'matin',
       acteur: ActeurTache.garage,
-      assigneA: 'p9',
-      assigneNom: 'SGT KONE Ali',
+      assignes: ['p9'],
+      assignesNoms: ['SGT KONE Ali'],
       description: 'Ramener le car',
       statut: StatutTache.terminee,
     ),
@@ -135,8 +135,8 @@ void main() {
       const TacheActivite(
         id: 'c',
         activiteId: 'x',
-        assigneA: 'moi',
-        assigneNom: 'Moi',
+        assignes: ['moi'],
+        assignesNoms: ['Moi'],
         description: 'C',
       ),
       const TacheActivite(

@@ -38,6 +38,9 @@ Activite _activiteFromRow(Map<String, dynamic> row) => Activite(
   titre: row['titre'] as String,
   description: row['description'] as String?,
   dateActivite: DateTime.parse(row['date_activite'] as String),
+  dateFin: row['date_fin'] != null
+      ? DateTime.parse(row['date_fin'] as String)
+      : null,
   lieu: row['lieu'] as String?,
   statut: _statutActiviteFromDb(row['statut'] as String),
   creePar: row['cree_par'] as String,
@@ -66,6 +69,7 @@ class ActivitesNotifier extends Notifier<List<Activite>> {
     required String titre,
     String? description,
     required DateTime dateActivite,
+    DateTime? dateFin,
     String? lieu,
   }) async {
     final user = ref.read(sessionProvider)!.user;
@@ -73,6 +77,7 @@ class ActivitesNotifier extends Notifier<List<Activite>> {
       'titre': titre,
       'description': description,
       'date_activite': dateActivite.toIso8601String(),
+      'date_fin': dateFin?.toIso8601String(),
       'lieu': lieu,
       'cree_par': user.id,
     });
@@ -93,6 +98,7 @@ class ActivitesNotifier extends Notifier<List<Activite>> {
     required String titre,
     String? description,
     required DateTime dateActivite,
+    DateTime? dateFin,
     String? lieu,
   }) async {
     await logistique
@@ -101,6 +107,7 @@ class ActivitesNotifier extends Notifier<List<Activite>> {
           'titre': titre,
           'description': description,
           'date_activite': dateActivite.toIso8601String(),
+          'date_fin': dateFin?.toIso8601String(),
           'lieu': lieu,
         })
         .eq('id', int.parse(id));
@@ -162,14 +169,22 @@ StatutTache _statutTacheFromDb(String v) {
   }
 }
 
+/// Un tableau Postgres arrive en liste d'objets : on le rend en textes.
+///
+/// Nul ou absent donne une liste vide — une version de la base où la
+/// migration n'est pas encore passée ne doit pas faire tomber l'écran.
+List<String> _listeDeTextes(Object? valeur) => valeur is List
+    ? valeur.where((e) => e != null).map((e) => e.toString()).toList()
+    : const <String>[];
+
 TacheActivite _tacheFromRow(Map<String, dynamic> row) => TacheActivite(
   id: row['id'].toString(),
   activiteId: row['activite_id'].toString(),
   acteur: row['acteur'] == null ? null : _acteurFromDb(row['acteur'] as String),
   profilPersonnaliseId: row['profil_personnalise_id']?.toString(),
   profilPersonnaliseLibelle: row['_libelle_profil'] as String?,
-  assigneA: row['assigne_a'] as String?,
-  assigneNom: (row['assigne_nom'] as String?) ?? '',
+  assignes: _listeDeTextes(row['assignes']),
+  assignesNoms: _listeDeTextes(row['assignes_noms']),
   description: row['description'] as String,
   dateLimite: row['date_limite'] != null
       ? DateTime.parse(row['date_limite'] as String)
@@ -232,21 +247,25 @@ class TachesNotifier extends Notifier<List<TacheActivite>> {
     required String activiteId,
     ActeurTache? acteur,
     String? profilPersonnaliseId,
-    String? assigneA,
+    List<String> assignes = const [],
     required String description,
     DateTime? dateLimite,
     required String titreActivite,
   }) async {
     assert(
       !(acteur != null && profilPersonnaliseId != null) &&
-          (acteur != null || profilPersonnaliseId != null || assigneA != null),
+          (acteur != null ||
+              profilPersonnaliseId != null ||
+              assignes.isNotEmpty),
       'une tâche a au plus un service, et un destinataire au moins',
     );
     await logistique.from('tache_activite').insert({
       'activite_id': int.parse(activiteId),
       'acteur': acteur?.name,
       'profil_personnalise_id': profilPersonnaliseId,
-      'assigne_a': assigneA,
+      // Le premier est recopié dans `assigne_a` par le déclencheur : on ne
+      // l'envoie pas d'ici, pour n'avoir qu'une seule source.
+      'assignes': assignes,
       'description': description,
       'date_limite': dateLimite?.toIso8601String(),
     });
@@ -269,13 +288,15 @@ class TachesNotifier extends Notifier<List<TacheActivite>> {
     required String id,
     ActeurTache? acteur,
     String? profilPersonnaliseId,
-    String? assigneA,
+    List<String> assignes = const [],
     required String description,
     DateTime? dateLimite,
   }) async {
     assert(
       !(acteur != null && profilPersonnaliseId != null) &&
-          (acteur != null || profilPersonnaliseId != null || assigneA != null),
+          (acteur != null ||
+              profilPersonnaliseId != null ||
+              assignes.isNotEmpty),
       'une tâche a au plus un service, et un destinataire au moins',
     );
     await logistique
@@ -283,7 +304,7 @@ class TachesNotifier extends Notifier<List<TacheActivite>> {
         .update({
           'acteur': acteur?.name,
           'profil_personnalise_id': profilPersonnaliseId,
-          'assigne_a': assigneA,
+          'assignes': assignes,
           'description': description,
           'date_limite': dateLimite?.toIso8601String(),
         })

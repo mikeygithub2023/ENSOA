@@ -112,9 +112,7 @@ class _DepotageInterneFormDialogState
 
     return AlertDialog(
       scrollable: true,
-      title: Text(
-        _correction ? 'Modifier la ventilation' : 'Dépotage interne',
-      ),
+      title: Text(_correction ? 'Modifier la ventilation' : 'Dépotage interne'),
       content: SizedBox(
         width: 400,
         child: Form(

@@ -361,22 +361,25 @@ class TypesVehiculeRefNotifier extends Notifier<List<TypeVehiculeRef>> {
     final rows = await logistique
         .from('type_vhl')
         .select('id, type, modele_vhl(modele, marque_vhl(marque))');
-    state = (rows as List).map((r) {
-      final row = r as Map<String, dynamic>;
-      final modeleVhl = row['modele_vhl'] as Map<String, dynamic>?;
-      final marqueVhl = modeleVhl?['marque_vhl'] as Map<String, dynamic>?;
-      final marque = marqueVhl?['marque'] as String? ?? '';
-      final modele = modeleVhl?['modele'] as String? ?? '';
-      return TypeVehiculeRef(
-        id: row['id'].toString(),
-        label: '$marque $modele — ${row['type']}',
-      );
-    }).toList()
-    // Trié ici et non par le serveur : l'étiquette se compose de trois
-    // tables — marque, modèle, type —, et un `.order('type')` classerait
-    // la liste déroulante autrement que ce qu'elle montre. On trie sur ce
-    // que l'utilisateur lit.
-    ..sort((a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()));
+    state =
+        (rows as List).map((r) {
+            final row = r as Map<String, dynamic>;
+            final modeleVhl = row['modele_vhl'] as Map<String, dynamic>?;
+            final marqueVhl = modeleVhl?['marque_vhl'] as Map<String, dynamic>?;
+            final marque = marqueVhl?['marque'] as String? ?? '';
+            final modele = modeleVhl?['modele'] as String? ?? '';
+            return TypeVehiculeRef(
+              id: row['id'].toString(),
+              label: '$marque $modele — ${row['type']}',
+            );
+          }).toList()
+          // Trié ici et non par le serveur : l'étiquette se compose de trois
+          // tables — marque, modèle, type —, et un `.order('type')` classerait
+          // la liste déroulante autrement que ce qu'elle montre. On trie sur ce
+          // que l'utilisateur lit.
+          ..sort(
+            (a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()),
+          );
   }
 
   /// Crée (ou réutilise s'ils existent déjà) la chaîne marque → modèle →

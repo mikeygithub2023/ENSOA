@@ -220,9 +220,7 @@ class _TachesScreenState extends ConsumerState<TachesScreen> {
               ListTile(
                 leading: const Icon(Icons.event_note_rounded),
                 title: Text(a.titre),
-                subtitle: Text(
-                  DateFormat('dd/MM/yyyy').format(a.dateActivite.toLocal()),
-                ),
+                subtitle: Text(a.periode(DateFormat('dd/MM/yyyy').format)),
                 onTap: () => Navigator.of(context).pop(a),
               ),
           ],

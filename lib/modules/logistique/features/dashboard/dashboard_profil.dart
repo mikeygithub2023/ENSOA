@@ -201,7 +201,7 @@ class _CarteActivite extends StatelessWidget {
                   ),
                   if (a != null)
                     Text(
-                      jour.format(a.dateActivite),
+                      a.periode(jour.format),
                       style: const TextStyle(
                         fontSize: 12,
                         color: AppColors.inkMuted,
