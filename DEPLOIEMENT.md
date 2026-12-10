@@ -41,38 +41,33 @@ Trois choix équivalents, tous en HTTPS (obligatoire pour une PWA) :
 
 ## 3. Installer l'application (côté utilisateur)
 
-- **Android / tablette** : ouvrir l'URL dans Chrome → menu ⋮ → « Ajouter à
-  l'écran d'accueil ». L'icône de l'ENSOA apparaît comme une vraie appli.
+- **Android / tablette** : ouvrir l'URL dans Chrome → menu ⋮ → « Installer
+  l'application » (ou « Ajouter à l'écran d'accueil » selon la version de
+  Chrome). L'icône de l'ENSOA apparaît comme une vraie appli, en paysage et
+  sans barre d'adresse — `web/manifest.json` l'impose. **C'est ainsi que les
+  tablettes de l'école sont équipées.**
 - **Windows / poste de travail** : ouvrir l'URL dans Edge ou Chrome → icône
   d'installation dans la barre d'adresse (ou menu → « Installer SIG ENSOA »).
   L'appli s'ouvre dans sa propre fenêtre, sans barre de navigateur.
 
-### Sans passer par le site : l'APK « TWA »
+### La seule APK qui subsiste : l'Espace Élève
 
-Pour remettre un installable aux utilisateurs Android, sans qu'ils voient le
-site : `android-twa/` est une coquille Android (Trusted Web Activity) qui ouvre
-la PWA en plein écran, sans barre d'adresse. L'APK ne contient pas
-l'application, il la charge — il n'est donc **jamais à redistribuer** : les
-mises à jour passent par la PWA.
+Les tablettes de l'école et les postes des cadres passent **tous par la PWA** :
+rien à redistribuer, les mises à jour arrivent seules. Une coquille TWA a
+existé dans `android-twa/` pour emballer la PWA en APK ; elle a été retirée le
+10/12/2026, puisqu'une PWA s'installe déjà depuis Chrome.
 
-Il porte le même identifiant (`ci.ensoa.sig_ensoa`) et la même clé que l'ancien
-APK Flutter — la clé de debug de ce poste, `~/.android/debug.keystore`. Il
-s'installe donc **par-dessus** l'ancienne application, comme une mise à jour.
-Perdre cette clé, c'est ne plus pouvoir mettre à jour les tablettes sans
-désinstallation : la sauvegarder.
+L'**Espace Élève** fait exception et reste un APK Flutter natif :
 
-La barre d'adresse ne disparaît que si le site reconnaît l'APK :
-`web/.well-known/assetlinks.json` porte l'empreinte SHA-256 de la clé.
-
-Recompiler (rarement utile — seulement pour changer l'icône, le nom ou
-l'orientation) :
-
-```bash
-cd android-twa
-echo 'sdk.dir=C:/Users/<vous>/AppData/Local/Android/Sdk' > local.properties
-JAVA_HOME="/c/Program Files/Eclipse Adoptium/jdk-17.0.16.8-hotspot" ./gradlew assembleRelease
-# puis zipalign + apksigner avec ~/.android/debug.keystore, versionCode augmenté
+```powershell
+.\outils\apk_eleves.ps1
 ```
+
+Sa raison d'être tient en un mot : **`FLAG_SECURE`**, qui ferme la capture
+d'écran pendant qu'un élève compose un QCM. Une PWA ne peut pas le porter — le
+contenu y est dessiné par le navigateur, dans une fenêtre que ce drapeau
+n'atteint pas. C'est le seul cas où le coût d'un APK (se redistribuer à la
+main, téléphone par téléphone) se justifie.
 
 ### Sur les postes Windows : l'application de bureau
 

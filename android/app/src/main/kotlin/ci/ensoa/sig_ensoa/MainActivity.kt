@@ -32,12 +32,11 @@ class MainActivity : FlutterActivity() {
      *  - Il n'empêche pas qu'on photographie l'écran avec un AUTRE appareil.
      *    Aucun réglage logiciel ne le peut ; c'est une mesure de discipline,
      *    pas de technique.
-     *  - **Il ne vaut que pour un APK Flutter natif.** NI la PWA ouverte dans
-     *    Chrome, NI la coquille TWA de `android-twa/`, qui ne fait qu'ouvrir
-     *    le site dans Chrome : le contenu y est dessiné par le navigateur,
-     *    dans sa propre fenêtre, que ce drapeau n'atteint pas. Poser
-     *    FLAG_SECURE sur la LauncherActivity d'une TWA ne protège qu'un écran
-     *    vide.
+     *  - **Il ne vaut que pour un APK Flutter natif.** La PWA ouverte dans
+     *    Chrome ne peut pas le porter : le contenu y est dessiné par le
+     *    navigateur, dans sa propre fenêtre, que ce drapeau n'atteint pas.
+     *    C'est pour cela, et pour cela seulement, que l'Espace Élève reste
+     *    un APK quand tout le reste de l'école est passé à la PWA.
      */
     override fun onCreate(savedInstanceState: Bundle?) {
         if (resources.getBoolean(R.bool.ecran_protege)) {

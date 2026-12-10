@@ -18,9 +18,10 @@
 #
 #   **FLAG_SECURE**, qui ferme la capture d'écran, l'enregistrement vidéo, le
 #   partage d'écran et la vignette des applications récentes. Il ne fonctionne
-#   que dans un APK Flutter natif. NI la PWA ouverte dans Chrome, NI la
-#   coquille TWA de `android-twa/` ne peuvent le porter : le contenu y est
-#   dessiné par le navigateur, dans une fenêtre que ce drapeau n'atteint pas.
+#   que dans un APK Flutter natif. La PWA ouverte dans Chrome ne peut pas le
+#   porter : le contenu y est dessiné par le navigateur, dans une fenêtre que
+#   ce drapeau n'atteint pas. C'est la seule raison pour laquelle cette APK
+#   existe encore, alors que tablettes et postes sont passés à la PWA.
 #
 # Ce que l'APK coûte en échange, et qu'il faut peser avant de le distribuer :
 # **il ne se met plus à jour tout seul.** La PWA s'actualise au rechargement ;
