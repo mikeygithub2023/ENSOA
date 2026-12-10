@@ -14,18 +14,19 @@ class MainActivity : FlutterActivity() {
      * prenait la tablette en main.
      *
      * CE N'EST PAS POSÉ ICI EN DUR, et le détail compte : le drapeau suit la
-     * valeur de `R.bool.ecran_protege`, que chaque déclinaison fixe dans
-     * `build.gradle.kts`.
+     * valeur de `R.bool.ecran_protege`, déclarée en ressource dans
+     * `android/app/src/eleve/res/values/declinaison.xml`.
      *
-     *  - **eleve** : `true`. C'est la raison d'être de cette déclinaison. Un
-     *    élève qui compose un QCM photographiait son écran pour demander les
-     *    réponses à une intelligence artificielle ; la capture lui est
-     *    maintenant fermée.
-     *  - **cadre** : `false`. Un cadre doit pouvoir photographier une
-     *    anomalie pour la signaler. La décision de l'école portait sur la
-     *    version élève, et l'étendre aux cadres leur retirerait ce moyen sans
-     *    qu'ils l'aient demandé. Un seul mot à changer dans
-     *    `build.gradle.kts` si l'école en décide autrement.
+     * Elle y vaut `true`, et c'est la raison d'être de cette application. Un
+     * élève qui compose un QCM photographiait son écran pour demander les
+     * réponses à une intelligence artificielle ; la capture lui est
+     * maintenant fermée.
+     *
+     * Une seconde déclinaison a existé — **cadre**, l'ERP entier, où le
+     * booléen valait `false` pour qu'un cadre puisse photographier une
+     * anomalie et la signaler. Elle a été retirée le 10/12/2026 : l'école
+     * passe par la PWA. La lecture conditionnelle reste, parce qu'elle dit la
+     * règle : la protection appartient à la déclinaison, pas au code.
      *
      * CE QUE LE DRAPEAU NE FAIT PAS, et il faut le savoir avant de s'y fier :
      *

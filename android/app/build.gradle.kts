@@ -18,9 +18,13 @@ android {
     }
 
     defaultConfig {
-        // Laissé pour mémoire : les deux déclinaisons le redéfinissent toutes
-        // les deux, donc cette valeur ne s'applique jamais telle quelle.
-        applicationId = "ci.ensoa.sig_ensoa"
+        // La déclinaison `eleve` le redéfinit, donc cette valeur ne s'applique
+        // jamais telle quelle. Elle porte quand même le même identifiant, et
+        // c'est voulu : y laisser `ci.ensoa.sig_ensoa` — l'identifiant de
+        // l'ancienne application des cadres — tendrait un piège à qui
+        // retirerait un jour la déclinaison. L'APK deviendrait silencieusement
+        // celle des cadres et s'installerait par-dessus leur application.
+        applicationId = "ci.ensoa.espace_eleve"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
@@ -28,31 +32,37 @@ android {
     }
 
     // -----------------------------------------------------------------------
-    // Deux applications, un seul code.
+    // UNE SEULE APPLICATION ANDROID : l'Espace Élève.
     //
-    // Ce qui les rend distinctes pour Android, c'est `applicationId` et lui
-    // seul : deux identifiants différents, donc deux applications qui
-    // s'installent côte à côte sur le même téléphone, chacune avec son nom,
-    // son icône et ses données. Changer l'identifiant d'une déclinaison déjà
-    // posée sur le terrain revient à en faire une nouvelle application : les
-    // données de l'ancienne restent, inaccessibles, et la mise à jour ne se
-    // fait pas. `ci.ensoa.sig_ensoa` ne doit donc plus bouger.
+    // Il y en avait deux. La déclinaison `cadre` — l'ERP entier, identifiant
+    // `ci.ensoa.sig_ensoa` — a été retirée le 10/12/2026 : les tablettes de
+    // l'école et les postes des cadres passent par la PWA, qui s'installe
+    // depuis Chrome et se met à jour seule. Un APK pour eux n'avait plus de
+    // destinataire.
     //
-    // CONSÉQUENCE SUR LES COMMANDES, et c'est irréversible : dès qu'une
-    // dimension existe, Gradle exige une déclinaison à chaque construction.
-    // `flutter build apk` seul ne marche plus. Il faut désormais :
+    // Si l'école en redemande un un jour, c'est un bloc `create("cadre")` avec
+    // `applicationId = "ci.ensoa.sig_ensoa"`, plus un
+    // `src/cadre/res/values/declinaison.xml` déclarant les MÊMES noms de
+    // ressources que celui de l'élève — `app_label` et `ecran_protege` —,
+    // sans quoi la construction échoue sur une ressource introuvable.
+    // ⚠ Cet identifiant est celui des applications posées sur le terrain : le
+    // changer en ferait une nouvelle application, dont la mise à jour ne se
+    // ferait pas et dont les anciennes données resteraient inaccessibles.
     //
-    //     flutter build apk --release --flavor cadre -t lib/main.dart
+    // POURQUOI GARDER UNE DIMENSION POUR UNE SEULE DÉCLINAISON. Parce que
+    // `outils/apk_eleves.ps1` s'y adosse : il lit le bloc `create("eleve")`
+    // pour vérifier l'identifiant avant de construire, et refuse si quelque
+    // chose cloche. Ce filet vaut mieux qu'une ligne de configuration en
+    // moins. Conséquence : Gradle exige toujours une déclinaison, donc
+    //
     //     flutter build apk --release --flavor eleve -t lib/main_eleve.dart
     //
-    // Les scripts de `outils/` s'en chargent. Toute note, tout raccourci ou
-    // toute habitude qui lançait `flutter build apk` nu est devenu faux.
+    // `flutter build apk` nu ne marche pas. Le script s'en charge.
     // -----------------------------------------------------------------------
-    // CE QUI DISTINGUE CHAQUE DÉCLINAISON, ET OÙ LE TROUVER. Seul
-    // `applicationId` se déclare ici. Le nom affiché et la protection de
-    // l'écran sont des RESSOURCES, dans :
+    // CE QUI DISTINGUE LA DÉCLINAISON, ET OÙ LE TROUVER. Seul `applicationId`
+    // se déclare ici. Le nom affiché et la protection de l'écran sont des
+    // RESSOURCES, dans :
     //
-    //     android/app/src/cadre/res/values/declinaison.xml
     //     android/app/src/eleve/res/values/declinaison.xml
     //
     // et non des `resValue(...)` : AGP 9 désactive cette fonction par défaut,
@@ -63,13 +73,6 @@ android {
     flavorDimensions += "public"
 
     productFlavors {
-        // L'application de l'encadrement : l'ERP entier, borné par le poste
-        // de chacun. C'est celle qui est déjà installée à l'école.
-        create("cadre") {
-            dimension = "public"
-            applicationId = "ci.ensoa.sig_ensoa"
-        }
-
         // L'application de l'élève : sa connexion, ses cours, ses devoirs, sa
         // situation. Rien d'autre n'est dans le binaire — pas caché : absent,
         // parce que `lib/main_eleve.dart` ne mène à aucun écran de cadre.
@@ -81,10 +84,12 @@ android {
 
     buildTypes {
         release {
-            // Les deux déclinaisons sont signées avec la même clé de
-            // développement. C'est ce qui permet à l'application de cadre de
-            // se mettre à jour par-dessus celle déjà installée à l'école,
-            // sans désinstallation et sans perte de données.
+            // Signée avec la clé de développement de ce poste,
+            // `~/.android/debug.keystore`. C'est elle qui permet à une
+            // nouvelle version de s'installer par-dessus celle déjà posée sur
+            // un téléphone, sans désinstallation et sans perte de données.
+            // **La perdre, c'est ne plus pouvoir mettre à jour les Espaces
+            // Élève déjà installés : la sauvegarder.**
             signingConfig = signingConfigs.getByName("debug")
         }
     }

@@ -3,9 +3,12 @@
 #   .\outils\apk_eleves.ps1
 #
 # C'est une APPLICATION À PART, et non l'ERP remis aux élèves. Elle porte son
-# propre identifiant — `ci.ensoa.espace_eleve`, là où les cadres ont
-# `ci.ensoa.sig_ensoa` —, donc elle s'installe à côté de celle des cadres sans
-# l'écraser, avec son nom et son icône au fond bleu marine.
+# propre identifiant — `ci.ensoa.espace_eleve`, là où l'ancienne application
+# des cadres porte `ci.ensoa.sig_ensoa` —, donc elle s'installe à côté d'elle
+# sans l'écraser, avec son nom et son icône au fond bleu marine.
+#
+# C'EST DESORMAIS LE SEUL APK DU PROJET. La declinaison `cadre` et son script
+# ont ete retires le 10/12/2026 : tablettes et postes passent par la PWA.
 #
 # Ce qu'elle contient : la connexion, le changement du mot de passe
 # provisoire, puis les cinq rubriques de l'élève — Accueil (son tableau de
@@ -92,9 +95,9 @@ Write-Host 'FLAG_SECURE actif et conditionne par la declinaison.' -ForegroundCol
 # AGP 9, `resValue(...)` est desactive par defaut, et le nom comme la
 # protection de l'ecran sont declares dans des fichiers de ressources.
 #
-# Chercher `ecran_protege` dans tout le projet ne prouverait rien : la
-# declinaison des cadres declare le meme nom, a `false`. C'est donc le fichier
-# de la declinaison `eleve` qu'on ouvre, et lui seul.
+# C'est le fichier de la declinaison `eleve` qu'on ouvre, et lui seul : un
+# `ecran_protege` trouve ailleurs dans le projet ne prouverait rien sur ce qui
+# finit dans CET APK.
 $declinaison = 'android\app\src\eleve\res\values\declinaison.xml'
 if (-not (Test-Path $declinaison)) {
     Write-Host ''

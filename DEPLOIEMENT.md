@@ -71,7 +71,9 @@ main, téléphone par téléphone) se justifie.
 
 ### Sur les postes Windows : l'application de bureau
 
-`windows-pwa/` est le pendant de l'APK pour le bureau : une petite application
+Un poste Windows peut installer la PWA directement depuis Edge ou Chrome, et
+c'est le plus simple. `windows-pwa/` reste une solution de rechange pour un
+poste où cette installation n'est pas souhaitée : une petite application
 (C#, .NET Framework 4.8 livré avec Windows) qui ouvre la PWA dans sa propre
 fenêtre, avec le moteur d'Edge (WebView2) — sans barre d'adresse. Quand le
 serveur ne répond pas et que l'application n'est pas encore en cache, elle
@@ -83,8 +85,9 @@ affiche un écran ENSOA « Connexion impossible » avec « Réessayer ».
 
 produit `build\installateur\SIG-ENSOA-<version>-bureau.exe` (environ 2 Mo).
 Il reprend l'identifiant de l'ancien installateur Flutter : sur un poste qui
-l'avait, il le remplace et efface ses fichiers. Comme l'APK, il n'est plus à
-redistribuer : les mises à jour passent par la PWA.
+l'avait, il le remplace et efface ses fichiers. Il n'est pas à redistribuer à
+chaque version : il ne contient pas l'application, il l'ouvre — les mises à
+jour passent par la PWA.
 
 ## 4. Mettre à jour
 

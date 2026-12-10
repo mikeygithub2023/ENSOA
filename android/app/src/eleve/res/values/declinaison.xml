@@ -2,13 +2,23 @@
 <!--
   Ce qui distingue l'application de l'élève, déclaré en ressources.
 
-  Voir android/app/src/cadre/res/values/declinaison.xml pour le pourquoi de
-  ces fichiers plutôt que de `resValue(...)` dans build.gradle.kts. Les deux
-  doivent déclarer les MÊMES noms.
+  POURQUOI DES FICHIERS ET NON `resValue(...)` DANS build.gradle.kts : AGP 9
+  désactive cette fonction par défaut, et une construction échoue alors sur
+  « Product Flavor contains custom resource values, but the feature is
+  disabled ». On pourrait la rallumer d'une ligne ; de vrais fichiers de
+  ressources ne dépendent d'aucun drapeau, et se lisent sans Gradle.
+
+  La fusion des ressources fait primer la déclinaison sur `main`. Il y avait
+  ici un pendant, android/app/src/cadre/res/values/declinaison.xml, retiré le
+  10/12/2026 avec la déclinaison des cadres : l'école est passée à la PWA.
+  Si une seconde déclinaison renaît, elle devra déclarer les MÊMES noms que
+  ce fichier, sans quoi la construction de l'une des deux échouera sur une
+  ressource introuvable.
 -->
 <resources>
-    <!-- Le nom sous l'icône. Différent de celui des cadres : les deux
-         applications cohabitent sur un même téléphone. -->
+    <!-- Le nom sous l'icône. Différent de « SIG ENSOA », que porte encore
+         l'application des cadres posée sur le terrain : les deux cohabitent
+         sur un même téléphone. -->
     <string name="app_label">Espace Élève</string>
 
     <!--
