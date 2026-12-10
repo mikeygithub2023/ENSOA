@@ -12,6 +12,7 @@ import '../../models/classe.dart';
 import '../../models/division.dart';
 import '../../shared/widgets/common.dart';
 import 'data/apprenants_repository.dart';
+import '../matieres/providers/matieres_providers.dart';
 import 'grade_defaults.dart';
 import 'import_valeurs.dart';
 import 'providers/apprenants_providers.dart';
@@ -570,6 +571,11 @@ class _ImportApprenantsDialogState
     final classe = widget.classe;
     final isEleve = classe?.type == ClasseType.phase;
     final identite = _nomEtPrenoms(row.values);
+    // Le grade d'un élève se lit sur sa PROMOTION, pas sur sa phase.
+    final nomPromotion = (ref.read(promotionsListProvider).value ?? const [])
+        .where((p) => p.id == classe?.promotionId)
+        .map((p) => p.nom)
+        .firstOrNull;
     return ApprenantDraft(
       divisionId: widget.division.id,
       classeId: classe?.id,
@@ -582,10 +588,7 @@ class _ImportApprenantsDialogState
       nom: identite.nom,
       prenom: identite.prenoms,
       grade: isEleve
-          ? defaultGradeForClasse(
-              classe!.nom,
-              divisionCode: widget.division.code,
-            )
+          ? gradeDeLaPromotion(nomPromotion, divisionCode: widget.division.code)
           : _emptyToNull(_valeur(row, 'grade')),
       sexe: sexeDepuisCellule(_valeur(row, 'sexe')),
       telephone: _emptyToNull(_valeur(row, 'telephone')),

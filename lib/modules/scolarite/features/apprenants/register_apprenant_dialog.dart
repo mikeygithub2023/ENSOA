@@ -268,11 +268,17 @@ class _RegisterApprenantDialogState
     if (existing == null) {
       final classe = widget.classe;
       if (classe != null && classe.type == ClasseType.phase) {
+        // Le grade se lit sur la PROMOTION de la phase, pas sur la
+        // phase elle-même. Tant que les promotions ne sont pas
+        // chargées, on ne propose rien plutôt que de proposer faux.
+        final promotions =
+            ref.read(promotionsListProvider).value ?? const <Promotion>[];
+        final promotion = promotions
+            .where((p) => p.id == classe.promotionId)
+            .map((p) => p.nom)
+            .firstOrNull;
         _gradeCtrl.text =
-            defaultGradeForClasse(
-              classe.nom,
-              divisionCode: widget.division.code,
-            ) ??
+            gradeDeLaPromotion(promotion, divisionCode: widget.division.code) ??
             '';
       }
       return;
@@ -678,9 +684,7 @@ class _RegisterApprenantDialogState
                   dateEffet: _dateAffectation ?? DateTime.now(),
                   serviceApres: _emptyToNull(_serviceCtrl.text)?.toUpperCase(),
                   reference: _emptyToNull(_referenceCtrl.text),
-                  observation: _emptyToNull(
-                    _observationAffectationCtrl.text,
-                  ),
+                  observation: _emptyToNull(_observationAffectationCtrl.text),
                 ),
               );
         }
@@ -1048,8 +1052,7 @@ class _RegisterApprenantDialogState
                   // date d'effet va jusqu'à un an devant, comme dans la
                   // boîte des mouvements.
                   lastDate: DateTime.now().add(const Duration(days: 366)),
-                  onChanged: (date) =>
-                      setState(() => _dateAffectation = date),
+                  onChanged: (date) => setState(() => _dateAffectation = date),
                 ),
                 TextFormField(
                   controller: _serviceCtrl,
@@ -1224,9 +1227,7 @@ class _RegisterApprenantDialogState
                 TextFormField(
                   controller: _diplomeCivilCtrl,
                   textCapitalization: TextCapitalization.characters,
-                  decoration: const InputDecoration(
-                    labelText: 'Diplôme civil',
-                  ),
+                  decoration: const InputDecoration(labelText: 'Diplôme civil'),
                 ),
               ]),
               const SizedBox(height: 8),
@@ -1318,9 +1319,7 @@ class _RegisterApprenantDialogState
         _FieldRow([
           TextFormField(
             controller: _mecanoCtrl,
-            decoration: const InputDecoration(
-              labelText: 'N° mécanographique',
-            ),
+            decoration: const InputDecoration(labelText: 'N° mécanographique'),
           ),
           TextFormField(
             controller: _emploiTenuCtrl,
