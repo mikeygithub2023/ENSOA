@@ -166,22 +166,16 @@ class _LecteurDocumentState extends State<LecteurDocument> {
     }
 
     if (_format == FormatLu.pdf) {
-      // `PdfPreview` rend les pages l'une après l'autre, à la demande : un
-      // cours de deux cents pages ne tient pas en mémoire d'un bloc.
-      return PdfPreview(
-        build: (format) => widget.octets,
-        useActions: false,
-        canChangePageFormat: false,
-        canChangeOrientation: false,
-        canDebug: false,
-        loadingWidget: const Center(child: CircularProgressIndicator()),
-        onError: (context, erreur) => _Echec(
-          message:
-              "Ce PDF n'a pas pu être affiché "
-              "(${_poids(widget.octets.length)}). Il est tronqué, protégé "
-              "par un mot de passe, ou ce n'est pas un PDF malgré son nom. "
-              "Signalez-le à votre instructeur avec le nom du fichier.",
-        ),
+      // ⚠ CE N'EST PAS `PdfPreview` DU PAQUET `printing`, ET C'EST
+      // VOULU. Sa visionneuse n'agrandit une page qu'après un double
+      // appui, geste que personne ne devine : le pincement, lui, n'y
+      // fait rien. Un élève qui veut lire la légende d'un croquis
+      // pince, n'obtient rien, et conclut que le lecteur ne zoome pas.
+      // Ici, LE ZOOM EST EN PLACE DÈS L'OUVERTURE : on pince, on
+      // glisse, sans rien apprendre au préalable.
+      return _VuePdf(
+        octets: widget.octets,
+        poids: _poids(widget.octets.length),
       );
     }
 
@@ -255,6 +249,180 @@ class _LecteurDocumentState extends State<LecteurDocument> {
     if (octets < 1024) return '$octets o';
     if (octets < 1024 * 1024) return '${(octets / 1024).round()} Ko';
     return '${(octets / (1024 * 1024)).toStringAsFixed(1)} Mo';
+  }
+}
+
+/// Une page rendue, prête à être peinte.
+class _PagePdf {
+  const _PagePdf(this.png, this.largeur, this.hauteur);
+
+  final Uint8List png;
+  final int largeur;
+  final int hauteur;
+}
+
+/// Le PDF, agrandissable d'emblée.
+///
+/// Les pages sont rendues en images, empilées, et l'ensemble est confié à
+/// un `InteractiveViewer` SANS CONTRAINTE : il assure à la fois le
+/// défilement vertical et le déplacement latéral une fois agrandi. Un seul
+/// geste à connaître, le pincement, et il est celui que tout le monde
+/// essaie en premier.
+class _VuePdf extends StatefulWidget {
+  const _VuePdf({required this.octets, required this.poids});
+
+  final Uint8List octets;
+  final String poids;
+
+  @override
+  State<_VuePdf> createState() => _VuePdfState();
+}
+
+class _VuePdfState extends State<_VuePdf> {
+  Future<List<_PagePdf>>? _rendu;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _rendu ??= _rasteriser();
+  }
+
+  /// ⚠ LA DÉFINITION SE CHOISIT D'APRÈS LE NOMBRE DE PAGES, et ce n'est
+  /// pas un raffinement : toutes les pages rendues tiennent en mémoire en
+  /// même temps. Une page A4 à 195 points par pouce pèse une quinzaine de
+  /// mégaoctets ; un cours de cinquante pages à cette finesse ferait tomber
+  /// un téléphone modeste. On compte donc les pages par une passe à très
+  /// basse définition — rapide et sans coût — avant de décider.
+  Future<List<_PagePdf>> _rasteriser() async {
+    var nombre = 0;
+    await for (final _ in Printing.raster(widget.octets, dpi: 12)) {
+      nombre++;
+    }
+    final dpi = nombre <= 8
+        ? 195.0
+        : nombre <= 25
+        ? 130.0
+        : 100.0;
+
+    final pages = <_PagePdf>[];
+    await for (final page in Printing.raster(widget.octets, dpi: dpi)) {
+      pages.add(_PagePdf(await page.toPng(), page.width, page.height));
+    }
+    return pages;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<_PagePdf>>(
+      future: _rendu,
+      builder: (context, instantane) {
+        if (instantane.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (instantane.hasError || (instantane.data?.isEmpty ?? true)) {
+          return _Echec(
+            message:
+                "Ce PDF n'a pas pu être affiché (${widget.poids}). Il est "
+                "tronqué, protégé par un mot de passe, ou ce n'est pas un "
+                "PDF malgré son nom. Signalez-le à votre instructeur avec le "
+                "nom du fichier.",
+          );
+        }
+
+        final pages = instantane.data!;
+        return LayoutBuilder(
+          builder: (context, contraintes) {
+            final largeur = contraintes.maxWidth;
+            // ⚠ LE FOND EST SOMBRE, ET LES PAGES PORTENT UNE OMBRE. Sans
+            // cela, une page blanche posée sur un fond blanc se fond dans la
+            // suivante : le lecteur ne voit plus où l'une finit et où l'autre
+            // commence, et croit lire un seul rouleau. Relevé le 09/12/2026.
+            return ColoredBox(
+              color: AppColors.navy,
+              child: InteractiveViewer(
+                // `constrained: false` est la clé : sans lui, la pile de
+                // pages serait bridée à la taille de l'écran et le
+                // déplacement n'aurait nulle part où aller.
+                constrained: false,
+                minScale: 1,
+                maxScale: 6,
+                boundaryMargin: const EdgeInsets.all(40),
+                child: SizedBox(
+                  width: largeur,
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < pages.length; i++) ...[
+                        const SizedBox(height: 14),
+                        _Page(
+                          page: pages[i],
+                          largeur: largeur,
+                          numero: i + 1,
+                          total: pages.length,
+                        ),
+                      ],
+                      const SizedBox(height: 18),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+/// Une page, détachée de sa voisine.
+class _Page extends StatelessWidget {
+  const _Page({
+    required this.page,
+    required this.largeur,
+    required this.numero,
+    required this.total,
+  });
+
+  final _PagePdf page;
+  final double largeur;
+  final int numero;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Container(
+          width: largeur,
+          height: largeur * page.hauteur / page.largeur,
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            boxShadow: [
+              BoxShadow(
+                color: Color(0x66000000),
+                blurRadius: 10,
+                offset: Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Image.memory(
+            page.png,
+            fit: BoxFit.fill,
+            filterQuality: FilterQuality.medium,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Page $numero sur $total',
+          style: const TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            height: 1.35,
+            leadingDistribution: TextLeadingDistribution.even,
+            color: AppColors.blueSoft,
+          ),
+        ),
+      ],
+    );
   }
 }
 
