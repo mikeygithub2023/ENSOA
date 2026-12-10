@@ -89,8 +89,22 @@ Write-Host 'Declinaison "cadre" : identifiant historique intact.' -ForegroundCol
 # -- La compilation -----------------------------------------------------------
 Write-Host ''
 Write-Host 'Compilation...' -ForegroundColor Cyan
+# ⚠ `$ErrorActionPreference = 'Stop'` FAIT ECHOUER LA COMPILATION SUR UN
+# SIMPLE AVERTISSEMENT. Gradle ecrit sur la sortie d'erreur un avis sans
+# gravite (« Your app uses the following plugins that apply Kotlin Gradle
+# Plugin ») ; PowerShell 5.1 emballe chaque ligne de stderr d'un programme
+# natif dans un ErrorRecord, et avec 'Stop' le script s'arrete la, APK
+# construit ou non. Releve le 10/12/2026 : le script refusait d'aller au
+# bout alors que la compilation avait reussi.
+#
+# On rend donc la main au temps de l'appel, et on juge sur le CODE DE
+# RETOUR, seul signe fiable.
+$avant = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
 flutter build apk --release --flavor cadre -t lib/main.dart
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$code = $LASTEXITCODE
+$ErrorActionPreference = $avant
+if ($code -ne 0) { exit $code }
 
 $apk = 'build\app\outputs\flutter-apk\app-cadre-release.apk'
 if (-not (Test-Path $apk)) {
