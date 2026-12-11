@@ -32,10 +32,16 @@
 //
 // LA SECONDE EXCEPTION, BORNÉE DE LA MÊME FAÇON : « Mon avancement », où
 // l'école a voulu, le 11/12/2026, que l'élève voie s'il progresse. Il y lit
-// une courbe qui ne monte QUE PAR MARCHES — à renforcer, acquis, point fort.
-// **N'adoucissez pas ce tracé.** Une pente entre deux paliers laisserait
-// lire une hauteur intermédiaire, et une hauteur qui croît avec la moyenne
-// s'inverse : ce serait rendre la note. Voir `evolution_niveau.dart`.
+// une courbe qui ne passe QUE PAR TROIS HAUTEURS — faible, moyen, haut.
+//
+// **CE QUI EST INTERDIT, C'EST LA HAUTEUR DES POINTS, PAS LA FORME DU TRAIT.**
+// Une hauteur qui croît avec la moyenne s'inverse : ce serait rendre la note.
+// Les points restent donc à 1, 2 ou 3, toujours. Le trait qui les relie, lui,
+// peut être courbe : ce qu'il dessine entre deux points est une interpolation
+// calculée par la bibliothèque à partir des deux extrémités, et elle ne porte
+// aucune information que ces extrémités ne donnent déjà. Le 11/12/2026,
+// l'école a demandé un tracé courbe plutôt qu'un escalier.
+// Voir `evolution_niveau.dart`.
 //
 // CE QUI A QUITTÉ CET ÉCRAN le 11/12/2026, pour que personne ne le remette
 // par réflexe : « Accès direct », trois grandes tuiles qui doublaient la
@@ -364,11 +370,10 @@ class _Puce extends StatelessWidget {
 /// dénombrements n'ont pas disparu, ils sont restés sous « Mes statistiques »,
 /// qui est leur place.
 ///
-/// ⚠ LA COURBE NE MONTE QUE PAR MARCHES, ET IL NE FAUT PAS L'ADOUCIR. Trois
-/// hauteurs : à renforcer, acquis, point fort. `isStepLineChart` n'est pas un
-/// choix d'esthétique — une ligne qui monterait en pente laisserait lire une
-/// valeur entre deux paliers, et cette valeur n'existe pas. L'inventer
-/// reviendrait à rendre la note que l'école a décidé de taire. Voir
+/// ⚠ LA COURBE NE PASSE QUE PAR TROIS HAUTEURS : faible, moyen, haut. Ce
+/// n'est pas un choix d'esthétique. Une hauteur qui suivrait la moyenne se
+/// laisserait inverser, et ce serait rendre la note que l'école a décidé de
+/// taire. La FORME du trait, elle, est libre — voir `_TraceNiveau`. Voir
 /// `evolution_niveau.dart`, qui porte l'avertissement en entier.
 class _CourbesNiveau extends ConsumerWidget {
   const _CourbesNiveau();
@@ -550,11 +555,16 @@ class _Pastille extends StatelessWidget {
 ///
 /// ⚠ TROIS RÈGLES QU'IL NE FAUT PAS DÉFAIRE :
 ///
-///  1. `isStepLineChart: true` et `isCurved: false`. Une pente ou une courbe
-///     de Bézier laisseraient lire une hauteur entre deux paliers. Cette
-///     hauteur n'existe pas : le serveur ne rend que 1, 2 ou 3.
+///  1. Les `FlSpot` prennent `point.hauteur`, qui ne vaut que 1, 2 ou 3.
+///     **Ne les faites jamais porter la moyenne elle-même**, ni rien qui en
+///     dépende de façon continue : une hauteur continue se lit à l'envers et
+///     rend la note. Le trait entre deux points peut être courbe sans rien
+///     livrer — c'est la bibliothèque qui l'interpole à partir des deux
+///     extrémités — mais `preventCurveOverShooting` doit rester à `true` :
+///     sans lui, une Bézier dépasse les bornes et dessine une quatrième
+///     hauteur qui n'existe nulle part.
 ///  2. L'axe vertical est **étiqueté en mots**, jamais en chiffres. « 2 » se
-///     prend pour une note ; « Acquis » ne se prend pour rien d'autre.
+///     prend pour une note ; « Moyen » ne se prend pour rien d'autre.
 ///  3. L'axe horizontal porte le RANG du contrôle, pas sa date. Deux
 ///     contrôles du même jour occupent deux abscisses ; à l'échelle des
 ///     jours la courbe se replierait sur elle-même.
@@ -564,7 +574,7 @@ class _TraceNiveau extends StatelessWidget {
   final List<PointNiveau> points;
   final Color teinte;
 
-  static const _etiquettes = {1: 'À renforcer', 2: 'Acquis', 3: 'Point fort'};
+  static const _etiquettes = {1: 'Faible', 2: 'Moyen', 3: 'Haut'};
 
   @override
   Widget build(BuildContext context) {
@@ -590,7 +600,7 @@ class _TraceNiveau extends StatelessWidget {
             sideTitles: SideTitles(
               showTitles: true,
               interval: 1,
-              reservedSize: 74,
+              reservedSize: 52,
               getTitlesWidget: (valeur, meta) {
                 final mot = _etiquettes[valeur.round()];
                 if (mot == null || valeur != valeur.roundToDouble()) {
@@ -638,12 +648,16 @@ class _TraceNiveau extends StatelessWidget {
               for (final point in points)
                 FlSpot(point.rang.toDouble(), point.hauteur.toDouble()),
             ],
-            isStepLineChart: true,
-            isCurved: false,
+            isStepLineChart: false,
+            isCurved: true,
+            curveSmoothness: 0.22,
+            preventCurveOverShooting: true,
             barWidth: 2.5,
             color: teinte,
             dotData: FlDotData(
-              show: true,
+              // Au-delà d'une douzaine de contrôles les pastilles se touchent
+              // et brouillent le trait ; la courbe se lit mieux sans elles.
+              show: points.length <= 12,
               getDotPainter: (spot, part, barre, index) => FlDotCirclePainter(
                 radius: 3.5,
                 color: teinte,

@@ -18,6 +18,7 @@
 //     laisserait lire — mais une décision d'affichage, et une décision
 //     d'affichage se défait d'une ligne. On la tient donc par des épreuves.
 
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -114,10 +115,7 @@ class _DepotFactice extends EspaceEleveRepository {
   Future<List<QuestionSujet>> sujet(String devoirId) async => questions;
 
   @override
-  Future<void> remettre(
-    String devoirId,
-    Iterable<String> propositions,
-  ) async {
+  Future<void> remettre(String devoirId, Iterable<String> propositions) async {
     remises = propositions.toList();
   }
 
@@ -136,9 +134,7 @@ Future<void> ouvrirLaComposition(
 
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [
-        espaceEleveRepositoryProvider.overrideWithValue(depot),
-      ],
+      overrides: [espaceEleveRepositoryProvider.overrideWithValue(depot)],
       child: MaterialApp(
         home: Scaffold(
           body: Padding(
@@ -160,29 +156,57 @@ void main() {
       // Le transport rend les lignes dans le désordre : c'est le cas normal
       // d'un JSON qui a traversé un regroupement côté serveur.
       final questions = questionsDuSujet([
-        ligne(question: 'q3', rangQuestion: 2, proposition: 'p1',
-            rangProposition: 0),
-        ligne(question: 'q1', rangQuestion: 0, proposition: 'p2',
-            rangProposition: 0),
-        ligne(question: 'q2', rangQuestion: 1, proposition: 'p3',
-            rangProposition: 0),
+        ligne(
+          question: 'q3',
+          rangQuestion: 2,
+          proposition: 'p1',
+          rangProposition: 0,
+        ),
+        ligne(
+          question: 'q1',
+          rangQuestion: 0,
+          proposition: 'p2',
+          rangProposition: 0,
+        ),
+        ligne(
+          question: 'q2',
+          rangQuestion: 1,
+          proposition: 'p3',
+          rangProposition: 0,
+        ),
       ]);
       expect(questions.map((q) => q.id).toList(), ['q1', 'q2', 'q3']);
     });
 
     test('les propositions suivent leur rang dans la question', () {
       final questions = questionsDuSujet([
-        ligne(question: 'q1', rangQuestion: 0, proposition: 'c',
-            rangProposition: 2, texte: 'troisième'),
-        ligne(question: 'q1', rangQuestion: 0, proposition: 'a',
-            rangProposition: 0, texte: 'première'),
-        ligne(question: 'q1', rangQuestion: 0, proposition: 'b',
-            rangProposition: 1, texte: 'deuxième'),
+        ligne(
+          question: 'q1',
+          rangQuestion: 0,
+          proposition: 'c',
+          rangProposition: 2,
+          texte: 'troisième',
+        ),
+        ligne(
+          question: 'q1',
+          rangQuestion: 0,
+          proposition: 'a',
+          rangProposition: 0,
+          texte: 'première',
+        ),
+        ligne(
+          question: 'q1',
+          rangQuestion: 0,
+          proposition: 'b',
+          rangProposition: 1,
+          texte: 'deuxième',
+        ),
       ]);
-      expect(
-        questions.single.propositions.map((p) => p.texte).toList(),
-        ['première', 'deuxième', 'troisième'],
-      );
+      expect(questions.single.propositions.map((p) => p.texte).toList(), [
+        'première',
+        'deuxième',
+        'troisième',
+      ]);
     });
 
     // Le cœur du dispositif : deux élèves reçoivent les MÊMES questions dans
@@ -236,11 +260,7 @@ void main() {
       List<String> devoirs,
       List<MaComposition> compositions,
     ) {
-      final r = repartirDevoirs(
-        devoirs,
-        compositions,
-        identifiant: (d) => d,
-      );
+      final r = repartirDevoirs(devoirs, compositions, identifiant: (d) => d);
       return (aRendre: r.aRendre, remis: r.remis);
     }
 
@@ -251,9 +271,10 @@ void main() {
     });
 
     test('une copie remise quitte la pile « à rendre »', () {
-      final r = piles(['d1', 'd2'], [
-        MaComposition(devoirId: 'd1', remisLe: DateTime(2026, 11, 30)),
-      ]);
+      final r = piles(
+        ['d1', 'd2'],
+        [MaComposition(devoirId: 'd1', remisLe: DateTime(2026, 11, 30))],
+      );
       expect(r.aRendre, ['d2']);
       expect(r.remis, ['d1']);
     });
@@ -268,9 +289,10 @@ void main() {
     });
 
     test("la composition d'un autre devoir ne déplace rien", () {
-      final r = piles(['d1'], [
-        MaComposition(devoirId: 'autre', remisLe: DateTime(2026, 11, 30)),
-      ]);
+      final r = piles(
+        ['d1'],
+        [MaComposition(devoirId: 'autre', remisLe: DateTime(2026, 11, 30))],
+      );
       expect(r.aRendre, ['d1']);
     });
   });
@@ -396,11 +418,9 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(
-        depot.remises,
-        ['p2'],
-        reason: 'la copie doit partir avec ce qui était coché',
-      );
+      expect(depot.remises, [
+        'p2',
+      ], reason: 'la copie doit partir avec ce qui était coché');
     });
 
     // LA décision de l'école : aucun chiffre tiré des notes, nulle part.
@@ -427,7 +447,8 @@ void main() {
         expect(
           textes.contains(interdit),
           isFalse,
-          reason: '« $interdit » ne doit pas paraître après une remise : '
+          reason:
+              '« $interdit » ne doit pas paraître après une remise : '
               'texte affiché = $textes',
         );
       }
@@ -628,7 +649,9 @@ void main() {
                 courbes: courbes,
               ),
             ),
-            absencesByApprenantProvider.overrideWith((ref, _) async => absences),
+            absencesByApprenantProvider.overrideWith(
+              (ref, _) async => absences,
+            ),
             permissionsByApprenantProvider.overrideWith(
               (ref, _) async => const <Permission>[],
             ),
@@ -743,11 +766,7 @@ void main() {
         courbes: courbesDeNiveau([
           {'rang': 1, 'niveau_atteint': 'faible'},
           {'rang': 2, 'niveau_atteint': 'moyen'},
-          {
-            'matiere_nom': 'TOPOGRAPHIE',
-            'rang': 1,
-            'niveau_atteint': 'fort',
-          },
+          {'matiere_nom': 'TOPOGRAPHIE', 'rang': 1, 'niveau_atteint': 'fort'},
         ]),
       );
 
@@ -757,6 +776,53 @@ void main() {
       expect(find.textContaining('En progression'), findsWidgets);
       // Un seul point ne dessine pas de courbe : la matière le dit.
       expect(find.textContaining('Un seul contrôle'), findsOneWidget);
+    });
+
+    // L'ÉPREUVE QUI TIENT LA RÈGLE DU TRACÉ.
+    //
+    // Le 11/12/2026 le tracé est passé de l'escalier à la courbe, à la demande
+    // de l'école. Ce qui interdisait l'escalier n'était pas la forme du trait
+    // — une interpolation entre deux points ne porte rien que ces deux points
+    // ne disent déjà — mais LA HAUTEUR DES POINTS. Une hauteur continue, qui
+    // suivrait la moyenne, s'inverse et rend la note.
+    //
+    // Cette épreuve lit donc le graphe lui-même, pas son apparence : aucune
+    // ordonnée en dehors de 1, 2, 3, et le garde-fou de dépassement armé —
+    // sans lui une Bézier sort des bornes et dessine une quatrième hauteur.
+    testWidgets('la courbe ne porte que trois hauteurs', (tester) async {
+      await monter(
+        tester,
+        courbes: courbesDeNiveau([
+          for (var rang = 1; rang <= 6; rang++)
+            {
+              'rang': rang,
+              'niveau_atteint': ['faible', 'moyen', 'fort'][rang % 3],
+            },
+        ]),
+      );
+
+      final graphe = tester.widget<LineChart>(find.byType(LineChart).first);
+      final trace = graphe.data.lineBarsData.first;
+
+      expect(
+        trace.spots.map((point) => point.y),
+        everyElement(isIn(<double>[1, 2, 3])),
+        reason:
+            'une ordonnée intermédiaire serait une moyenne déguisée : '
+            'les points portent `hauteur`, qui ne vaut que 1, 2 ou 3',
+      );
+      expect(
+        trace.preventCurveOverShooting,
+        isTrue,
+        reason:
+            'sans ce garde-fou la Bézier dépasse les bornes et montre '
+            'une hauteur qui n\'existe pas',
+      );
+      expect(
+        find.text('Moyen'),
+        findsWidgets,
+        reason: "l'axe se lit en mots ; un chiffre se prendrait pour une note",
+      );
     });
 
     // L'épreuve qui compte. Tout ce qui s'affiche doit être un dénombrement.
