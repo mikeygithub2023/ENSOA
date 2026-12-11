@@ -9,7 +9,95 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <!--
+    LARGEUR FIXE, ET NON CELLE DE L'APPAREIL. C'est la ligne qui donne aux
+    tablettes l'interface du bureau, de la fenêtre de connexion à la dernière
+    page, sans toucher à une seule ligne de Dart.
+
+    LE PROBLÈME QU'ELLE RÉSOUT. L'application change de visage sous certaines
+    largeurs, et ces seuils sont dispersés dans une quinzaine de fichiers :
+
+      - 800  — `connexion_screen.dart` : en dessous, le panneau bleu de la
+               fenêtre de connexion disparaît ;
+      - 900  — `app_shell.dart` : en dessous, la barre latérale se referme sur
+               ses icônes (236 px → 72 px) ;
+      - 820  — les six tableaux de bord du soutien technique ;
+      - 860  — `taches_screen.dart` ;
+      - 620  — l'éditeur de QCM.
+
+    Avec `width=device-width`, une tablette qui annonce 853 px de large passait
+    sous le seuil de 900 et recevait une autre application. Avec une largeur
+    FIXE de 1280, elle reçoit toujours la même : le navigateur met la page à
+    l'échelle de l'écran, et rien ne se réorganise.
+
+    POURQUOI 1280 PRÉCISÉMENT. Le seuil le plus haut porte sur la largeur du
+    CONTENU, pas sur celle de la fenêtre. Le cadre en retire 352 px : 36 de
+    marge, 236 de barre latérale, 16 d'écart et 64 de marge intérieure. Il
+    faut donc 860 + 352 = 1212 px au minimum. 1280 laisse de la réserve — et
+    c'est la résolution des tablettes 10 pouces en paysage, où l'échelle vaut
+    alors exactement 1 : aucun amenuisement du tout.
+
+    PAS D'`initial-scale` : sans elle, le navigateur calcule l'échelle qui
+    fait tenir les 1280 px dans l'écran. En posant `initial-scale=1`, la page
+    déborderait à droite.
+
+    LE PINCEMENT EST REDEVENU POSSIBLE (`maximum-scale` et `user-scalable=no`
+    retirés). Sur une petite tablette, un tableau dense se lit en agrandissant
+    à deux doigts ; l'interdire était déjà un défaut d'accessibilité (WCAG
+    1.4.4), et une largeur fixe le rendait franchement pénalisant.
+
+    ⚠ Les navigateurs de BUREAU ignorent cette balise : elle ne change rien
+    ni sur un poste Windows, ni dans `windows-pwa/`. Elle ne vise que les
+    appareils tactiles — tablettes et téléphones —, PWA installée comme
+    coquille TWA, puisque la coquille charge cette page-ci.
+  -->
+  <meta name="viewport" content="width=1280">
+
+  <!--
+    ET LA BALISE NE SUFFIT PAS. Le moteur web de Flutter RETIRE au démarrage
+    toute balise `viewport` de la page et pose la sienne :
+    `width=device-width, initial-scale=1.0, maximum-scale=1.0,
+    user-scalable=no`. La balise ci-dessus était donc effacée une seconde
+    après le chargement, sans rien dans la console pour le dire — vérifié le
+    11/12/2026 : la page annonçait encore 375 px de large sur un écran de
+    375 px, balise fixe ou non.
+
+    Ce guetteur la repose, et la surveille. Il s'installe AVANT le moteur,
+    donc la première écriture de Flutter est corrigée dans la foulée.
+    L'écriture est conditionnelle (`!==`), sans quoi notre propre correction
+    réveillerait le guetteur sans fin.
+
+    ⚠ À REVÉRIFIER APRÈS CHAQUE MONTÉE DE FLUTTER. Le jour où le moteur
+    cessera d'écraser la balise, ce guetteur deviendra inutile — mais
+    inoffensif. Le jour où il changera de façon de faire, les tablettes
+    reprendront l'interface du téléphone, et c'est ici qu'il faudra
+    regarder. Le contrôle tient en une ligne dans la console du navigateur :
+
+        window.innerWidth   // doit valoir 1280, et non la largeur de l'écran
+  -->
+  <script>
+    (function () {
+      var VOULU = 'width=1280';
+      function imposer() {
+        var metas = document.querySelectorAll('meta[name="viewport"]');
+        if (metas.length === 0) {
+          var neuve = document.createElement('meta');
+          neuve.name = 'viewport';
+          neuve.content = VOULU;
+          document.head.appendChild(neuve);
+          return;
+        }
+        for (var i = 0; i < metas.length; i++) {
+          if (metas[i].content !== VOULU) { metas[i].content = VOULU; }
+        }
+      }
+      imposer();
+      new MutationObserver(imposer).observe(document.head, {
+        childList: true, subtree: true,
+        attributes: true, attributeFilter: ['content']
+      });
+    })();
+  </script>
   <meta name="description" content="Système de Gestion Intégrée de l'ENSOA — scolarité et soutien technique.">
   <meta name="theme-color" content="#101F3C">
 
