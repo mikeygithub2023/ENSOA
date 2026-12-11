@@ -21,7 +21,7 @@
     "alias": "androiddebugkey"
   },
   "appVersionName": "4.0.0",
-  "appVersionCode": 3001,
+  "appVersionCode": 3002,
   "shortcuts": [],
   "generatorApp": "bubblewrap-core",
   "webManifestUrl": "https://sig-ensoa.pages.dev/manifest.json",

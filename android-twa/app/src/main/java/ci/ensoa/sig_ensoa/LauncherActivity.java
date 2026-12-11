@@ -61,12 +61,27 @@ public class LauncherActivity
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // Setting an orientation crashes the app due to the transparent background on Android 8.0
-        // Oreo and below. We only set the orientation on Oreo and above. This only affects the
-        // splash screen and Chrome will still respect the orientation.
-        // See https://github.com/GoogleChromeLabs/bubblewrap/issues/496 for details.
+        // PAYSAGE, DANS LES DEUX SENS. `SENSOR_LANDSCAPE` et non `LANDSCAPE` :
+        // le second fige UNE seule direction, et une tablette retournee de
+        // 180 degres -- prise par l'autre bord, ce qui arrive sans cesse
+        // quand on la pose sur une table et qu'on la fait glisser vers son
+        // voisin -- garderait l'image a l'envers. Le premier accepte les
+        // deux paysages et bascule de l'un a l'autre.
+        //
+        // C'est aussi ce que veut dire `"orientation": "landscape"` dans
+        // `web/manifest.json` : la specification web entend par la LES deux
+        // paysages (`landscape-primary` designerait un seul sens). Les deux
+        // chemins -- PWA installee depuis Chrome, et cette coquille -- se
+        // comportent donc enfin pareil.
+        //
+        // Poser une orientation fait planter l'application sur Android 8.0
+        // et en dessous, a cause du fond transparent : on ne la pose qu'a
+        // partir d'Oreo. Cela ne vise que l'ecran d'accueil ; Chrome
+        // respecte de toute facon la consigne passee par la meta-donnee
+        // SCREEN_ORIENTATION du manifeste.
+        // Voir https://github.com/GoogleChromeLabs/bubblewrap/issues/496
         if (Build.VERSION.SDK_INT > Build.VERSION_CODES.O) {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         } else {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         }
