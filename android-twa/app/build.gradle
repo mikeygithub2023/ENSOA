@@ -73,7 +73,7 @@ android {
         //
         // CHAQUE RECONSTRUCTION MONTE CE NUMERO DE 1. Sans quoi Android
         // considere le nouvel APK comme deja installe et ne le remplace pas.
-        versionCode 3002
+        versionCode 3003
         versionName "4.0.0"
 
         // The name for the application

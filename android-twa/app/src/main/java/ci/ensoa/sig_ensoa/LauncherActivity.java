@@ -17,6 +17,7 @@ package ci.ensoa.sig_ensoa;
 
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -31,6 +32,8 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+
+import com.google.androidbrowserhelper.trusted.TwaLauncher;
 
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -52,6 +55,9 @@ public class LauncherActivity
     private static final String PREFERENCES = "sig_ensoa";
     private static final String DEJA_CHARGEE = "deja_chargee";
     private static final int DELAI_MS = 8000;
+
+    /** Chrome. Voir {@link #createTwaLauncher()} pour la raison. */
+    private static final String CHROME = "com.android.chrome";
 
     private static final int NAVY = Color.parseColor("#101F3C");
     private static final int GRIS = Color.parseColor("#6B7690");
@@ -86,6 +92,52 @@ public class LauncherActivity
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         }
         if (!dejaChargee()) verifierServeur();
+    }
+
+    /**
+     * CHROME D'ABORD, ET POUR UNE SEULE RAISON : L'ORIENTATION.
+     *
+     * La bibliothèque choisit par défaut le navigateur par défaut de
+     * l'appareil, pourvu qu'il sache tenir une « Trusted Web Activity ».
+     * Sur les tablettes Samsung de l'école, c'est **Samsung Internet**.
+     *
+     * Et Samsung Internet tient la coquille correctement — relevé sur une
+     * Galaxy Tab Active Pro le 11/12/2026 : plein écran, aucune barre
+     * d'adresse, les liens de ressources numériques reconnus. Il lui manque
+     * une seule chose, mais elle est demandée : il **ignore la méta-donnée
+     * SCREEN_ORIENTATION**, qui est une extension propre à Chrome. La
+     * consigne « paysage » du manifeste ne lui parvient donc jamais, et
+     * l'application suivait l'orientation de la tablette — portrait, sur une
+     * tablette dont la rotation automatique est coupée.
+     *
+     * Poser l'orientation sur CETTE activité-ci ne suffit pas : elle n'est
+     * que l'écran d'accueil. Le contenu vit dans l'activité du navigateur,
+     * qui ne nous appartient pas.
+     *
+     * CE QUE CE CHOIX COÛTE, et qu'il faut savoir avant de le défaire : la
+     * session vit dans le navigateur. Passer de Samsung Internet à Chrome
+     * **déconnecte une fois** le cadre déjà connecté.
+     *
+     * Si Chrome est absent ou désactivé, on rend la main au choix par
+     * défaut : mieux vaut une coquille en portrait qu'une coquille qui ne
+     * s'ouvre pas.
+     */
+    @Override
+    protected TwaLauncher createTwaLauncher() {
+        if (chromeUtilisable()) {
+            return new TwaLauncher(this, CHROME);
+        }
+        return super.createTwaLauncher();
+    }
+
+    private boolean chromeUtilisable() {
+        try {
+            return getPackageManager()
+                    .getApplicationInfo(CHROME, 0)
+                    .enabled;
+        } catch (PackageManager.NameNotFoundException absent) {
+            return false;
+        }
     }
 
     @Override
