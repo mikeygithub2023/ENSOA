@@ -14,12 +14,21 @@
 // de cours. Il fallait lire la liste entière pour savoir qu'un devoir était à
 // rendre le lendemain.
 //
-// ⚠ AUCUNE NOTE, NULLE PART. C'est la décision de l'école, rappelée dans
-// `mon_espace_screen.dart` et dans `espace_eleve_repository.dart`, et c'est
-// un tableau de bord qui la met le plus en danger : une « progression »
-// devient vite une moyenne. Tout ce qui s'affiche ici est un **dénombrement**
-// — des cours disponibles, des copies remises, des absences portées au
-// compte. Rien n'est une appréciation de l'élève.
+// ⚠ AUCUN CHIFFRE TIRÉ DE SES NOTES, NULLE PART. C'est la décision de
+// l'école, rappelée dans `mon_espace_screen.dart` et dans
+// `espace_eleve_repository.dart`, et c'est un tableau de bord qui la met le
+// plus en danger : une « progression » devient vite une moyenne. Ni
+// moyenne, ni rang, ni note de contrôle, ni note de devoir. Les compteurs
+// qui s'affichent ici sont des **dénombrements** — des cours disponibles,
+// des copies remises, des absences portées au compte.
+//
+// LA SEULE EXCEPTION, ET ELLE EST BORNÉE : « Mon niveau par matière », où
+// l'école a voulu, le 10/12/2026, que l'élève sache enfin où porter son
+// effort. Il y lit un palier — fort, moyen, faible — et le nombre de notes
+// qui le composent. **Le chiffre, lui, ne quitte pas le serveur** : les
+// seuils vivent dans `scolarite.mon_profil_matieres()`, et rien de ce qui
+// arrive ici ne permet de reconstituer une moyenne. Voir
+// `niveaux_matieres.dart`.
 //
 // Ce que cela ne remplace pas : la RLS. Les chiffres sont tirés de ce que le
 // serveur accepte de servir à cet élève, et rien d'autre ne lui parviendrait.
@@ -123,6 +132,9 @@ class TableauDeBordVue extends ConsumerWidget {
           const SizedBox(height: 10),
         ],
         const SizedBox(height: 12),
+
+        const _NiveauxParMatiere(),
+        const SizedBox(height: 20),
 
         const TitreSection(titre: 'Mon avancement'),
         _CarteAvancement(avancement: avancement),
@@ -552,6 +564,250 @@ class _Tuile extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Mon niveau par matière
+// ---------------------------------------------------------------------------
+
+/// Les matières de l'élève, rangées par palier : ce qu'il tient, et où il
+/// doit porter son effort.
+///
+/// POURQUOI C'EST ICI, ET PAS DERRIÈRE « Moi ». Un palier n'est pas une
+/// pièce d'identité : c'est une consigne de travail, de la même nature que
+/// les orientations juste au-dessus. L'élève qui ouvre l'application pour
+/// savoir quoi faire doit le lire sans aller le chercher.
+///
+/// ⚠ AUCUN CHIFFRE N'ARRIVE JUSQU'ICI, hormis le nombre de notes. La moyenne
+/// est calculée et seuillée par `scolarite.mon_profil_matieres()` ; cette vue
+/// reçoit un mot — `fort`, `moyen`, `faible` — et le met en couleur. N'y
+/// ajoutez pas de moyenne : ce serait reprendre d'une main ce que la règle
+/// de l'école donne de l'autre.
+///
+/// Ce que la section fait quand elle n'a rien : elle le dit. Une matière sans
+/// note n'est **pas** un point faible — elle n'a pas encore été évaluée —, et
+/// un blanc se lirait comme une panne.
+class _NiveauxParMatiere extends ConsumerWidget {
+  const _NiveauxParMatiere();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final profil = ref.watch(mesNiveauxParMatiereProvider);
+    final matieres = profil.value ?? const <NiveauParMatiere>[];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TitreSection(
+          titre: 'Mon niveau par matière',
+          appoint: resumeDesNiveaux(matieres),
+        ),
+        ..._contenu(profil, matieres),
+      ],
+    );
+  }
+
+  List<Widget> _contenu(
+    AsyncValue<List<NiveauParMatiere>> profil,
+    List<NiveauParMatiere> matieres,
+  ) {
+    // L'erreur ne descend jamais telle quelle à l'écran : `messageErreur`
+    // rend une phrase, et le détail serveur reste dans les journaux.
+    final erreur = profil.error;
+    if (erreur != null) {
+      return [
+        _Mention(
+          'Vos matières sont momentanément illisibles : '
+          '${messageErreur(erreur)}',
+          icone: Icons.cloud_off_rounded,
+        ),
+      ];
+    }
+
+    if (profil.isLoading && matieres.isEmpty) {
+      return const [
+        _Mention('Lecture de vos matières…', icone: Icons.hourglass_empty),
+      ];
+    }
+
+    final groupes = parNiveau(matieres);
+    if (groupes.isEmpty) {
+      return const [
+        _Mention(
+          'Aucune matière n’est encore évaluée. Votre niveau paraîtra ici '
+          'dès vos premières notes.',
+          icone: Icons.insights_outlined,
+        ),
+      ];
+    }
+
+    final cartes = <Widget>[];
+    for (final groupe in groupes.entries) {
+      if (cartes.isNotEmpty) cartes.add(const SizedBox(height: 12));
+      cartes.add(_GroupeNiveau(niveau: groupe.key, matieres: groupe.value));
+    }
+    return cartes;
+  }
+}
+
+/// Une carte par palier : son titre, ce qu'il y a à en faire, ses matières.
+class _GroupeNiveau extends StatelessWidget {
+  const _GroupeNiveau({required this.niveau, required this.matieres});
+
+  final NiveauMatiere niveau;
+  final List<NiveauParMatiere> matieres;
+
+  /// L'icône et la couleur du palier.
+  ///
+  /// `faible` prend l'ambre et une flèche qui monte, pas le rouge et un
+  /// triangle : l'écran dit à l'élève où progresser, il ne le sanctionne
+  /// pas. Le rouge est réservé à ce qui est déjà perdu — une absence non
+  /// justifiée, une échéance dépassée.
+  (IconData, AlertLevel) get _marque => switch (niveau) {
+    NiveauMatiere.fort => (Icons.military_tech_rounded, AlertLevel.success),
+    NiveauMatiere.moyen => (Icons.check_circle_outline, AlertLevel.info),
+    NiveauMatiere.faible => (Icons.trending_up_rounded, AlertLevel.warning),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final (icone, niveauAlerte) = _marque;
+    final teinte = niveauAlerte.color;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icone, size: 18, color: teinte),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    niveau.titreGroupe,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                ),
+                Text(
+                  '${matieres.length}',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: teinte,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              niveau.conseil,
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.35,
+                color: AppColors.inkMuted,
+              ),
+            ),
+            const SizedBox(height: 12),
+            // Indexé et non `matieres.last` : deux matières de même nom
+            // existent, et `NiveauParMatiere` ne redéfinit pas `==` — la
+            // comparaison porterait sur l'identité et la dernière ligne
+            // garderait sa marge au mauvais endroit.
+            for (final (rang, matiere) in matieres.indexed)
+              Padding(
+                padding: EdgeInsets.only(
+                  bottom: rang == matieres.length - 1 ? 0 : 10,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            matiere.matiere,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _appoint(matiere),
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: AppColors.inkMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    StatusChip(
+                      label: niveau.libelle,
+                      level: niveauAlerte,
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Le code de la matière, et sur combien de notes le palier repose.
+  ///
+  /// Ce nombre n'est pas une note : c'est ce qui dit à l'élève qu'un palier
+  /// tenu sur une seule évaluation ne vaut pas celui qui en compte dix.
+  static String _appoint(NiveauParMatiere matiere) {
+    final notes = matiere.nombreNotes <= 1
+        ? '1 évaluation'
+        : '${matiere.nombreNotes} évaluations';
+    return matiere.code == null ? notes : '${matiere.code} · $notes';
+  }
+}
+
+/// Une ligne de texte posée là où une carte aurait dû être : chargement,
+/// panne, ou rien à montrer.
+class _Mention extends StatelessWidget {
+  const _Mention(this.texte, {required this.icone});
+
+  final String texte;
+  final IconData icone;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icone, size: 18, color: AppColors.inkMuted),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                texte,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.35,
+                  color: AppColors.inkMuted,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

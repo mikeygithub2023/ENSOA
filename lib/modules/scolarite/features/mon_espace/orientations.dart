@@ -12,12 +12,20 @@
 // hors-délai lui coûte une note. `maintenant` est un paramètre et non
 // `DateTime.now()` : c'est ce qui permet de les éprouver à une date choisie.
 //
-// ⚠ CE QU'UNE ORIENTATION NE DOIT JAMAIS ÊTRE : un jugement. La règle de
-// l'école est que l'élève voit des **faits** — un devoir à rendre, une
-// absence non justifiée, un cours déposé —, pas une appréciation de sa
+// ⚠ CE QU'UNE ORIENTATION NE DOIT JAMAIS ÊTRE : un jugement sur l'élève.
+// La règle de l'école est qu'il voit des **faits** — un devoir à rendre,
+// une absence non justifiée, un cours déposé —, pas une appréciation de sa
 // valeur. Aucune note n'entre ici, et aucune orientation ne doit dire à
 // l'élève s'il travaille bien : ni « en retard », ni « insuffisant », ni
 // « bon élève ». Elle dit ce qui est, et ce qu'il peut faire.
+//
+// ET CE N'EST PAS ICI QUE LE NIVEAU PAR MATIÈRE SE DIT. L'école a voulu, le
+// 10/12/2026, que l'élève sache dans quelles matières il est fort, moyen ou
+// faible. Cela vit à part, dans `niveaux_matieres.dart`, et pour deux
+// raisons : le palier vient du serveur alors qu'une orientation se calcule
+// ici — donc s'éprouve ici —, et surtout une orientation est **urgente** par
+// nature. « Faible en topographie » ne demande pas une action aujourd'hui ;
+// le ranger parmi les urgences noierait le devoir à rendre demain.
 
 import '../../models/absence.dart';
 import '../../models/cours.dart';

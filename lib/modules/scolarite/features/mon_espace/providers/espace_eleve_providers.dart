@@ -14,3 +14,13 @@ final espaceEleveRepositoryProvider = Provider<EspaceEleveRepository>(
 final mesCompositionsProvider = FutureProvider.autoDispose<List<MaComposition>>(
   (ref) => ref.watch(espaceEleveRepositoryProvider).mesCompositions(),
 );
+
+/// Son niveau par matière — fort, moyen ou faible, sans aucune note.
+///
+/// `autoDispose` comme les compositions : le palier change quand un
+/// instructeur saisit une note, et l'élève doit le retrouver à jour en
+/// rouvrant son espace plutôt qu'au prochain démarrage de l'application.
+final mesNiveauxParMatiereProvider =
+    FutureProvider.autoDispose<List<NiveauParMatiere>>(
+      (ref) => ref.watch(espaceEleveRepositoryProvider).mesNiveauxParMatiere(),
+    );

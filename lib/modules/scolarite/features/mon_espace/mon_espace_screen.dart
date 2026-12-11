@@ -23,8 +23,19 @@
 // devoir, ni détail de contrôle. C'est une décision de l'école et non une
 // pièce manquante : ce que l'élève voit de lui-même, ce sont des **faits** —
 // des cours disponibles, des copies remises, des absences portées à son
-// compte —, pas un jugement. Le tableau de bord est l'endroit où cette règle
-// risque le plus de céder : une « progression » devient vite une moyenne.
+// compte —, pas un chiffre qui le classe. Le tableau de bord est l'endroit
+// où cette règle risque le plus de céder : une « progression » devient vite
+// une moyenne.
+//
+// CE QUE L'ÉCOLE A AJOUTÉ LE 10/12/2026, et pourquoi ce n'est pas une
+// entorse. L'élève travaillait à l'aveugle : rien ne lui disait où porter
+// son effort. Le tableau de bord porte désormais « Mon niveau par
+// matière » — un palier par matière, **fort, moyen ou faible**, et rien de
+// plus. Le chiffre reste au serveur : c'est
+// `scolarite.mon_profil_matieres()` qui calcule la moyenne et n'en rend que
+// le palier, de sorte qu'aucune moyenne ne peut être reconstituée depuis le
+// téléphone, ni la sienne ni celle d'un camarade. Voir
+// `niveaux_matieres.dart`.
 //
 // Ce que cela ne remplace pas : la RLS. Un élève qui atteindrait une autre
 // adresse n'obtiendrait rien de plus ; les politiques le bornent à sa propre

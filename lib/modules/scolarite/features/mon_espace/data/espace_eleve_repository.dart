@@ -23,13 +23,22 @@
 // l'appelant — c'est son contrat, et l'encadrement s'en sert —, mais cette
 // couche ne la laisse pas remonter : la méthode ne la rend pas, et aucun
 // écran ne peut donc l'afficher par distraction.
+//
+// LA SEULE CHOSE QUI REMONTE DES NOTES, depuis le 10/12/2026 :
+// `mesNiveauxParMatiere()`, et elle ne remonte pas un chiffre. La base
+// calcule la moyenne de chaque matière et n'en rend que le palier — fort,
+// moyen, faible. C'est la même logique que `qcm_sujet`, qui sert le sujet
+// amputé de la colonne `correcte` : ce que le téléphone ne reçoit pas, il ne
+// peut pas le laisser fuir.
 
 import 'package:sig_ensoa/core/reprise.dart';
 import 'package:sig_ensoa/core/supabase_client.dart';
+import '../niveaux_matieres.dart';
 import '../regles.dart';
 
 // Les modèles et les règles de tri vivent dans `regles.dart`, sans réseau :
 // ce sont elles qui s'éprouvent, et ce fichier n'est plus que le transport.
+export '../niveaux_matieres.dart';
 export '../regles.dart';
 
 class EspaceEleveRepository {
@@ -96,5 +105,25 @@ class EspaceEleveRepository {
               : DateTime.parse(brut['remis_le'] as String),
         ),
     ];
+  }
+
+  /// Son niveau dans chaque matière où il a été noté — **fort, moyen ou
+  /// faible, et rien d'autre.**
+  ///
+  /// La moyenne est calculée côté serveur et n'en sort pas : la fonction ne
+  /// rend que le palier. C'est ce qui permet à l'école de montrer à l'élève
+  /// où porter son effort sans lui donner de quoi se comparer à ses
+  /// camarades. Voir `niveaux_matieres.dart` pour les seuils, qui vivent
+  /// dans la base et nulle part ailleurs.
+  ///
+  /// Une matière où il n'a aucune note n'est pas rendue : elle n'a pas
+  /// encore été évaluée, et ce n'est donc pas un point faible.
+  Future<List<NiveauParMatiere>> mesNiveauxParMatiere() async {
+    final rows = await avecReprise(
+      () => scolarite.rpc('mon_profil_matieres'),
+    );
+    return niveauxParMatiere([
+      for (final ligne in rows as List) ligne as Map<String, dynamic>,
+    ]);
   }
 }
