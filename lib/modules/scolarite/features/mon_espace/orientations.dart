@@ -12,6 +12,24 @@
 // hors-délai lui coûte une note. `maintenant` est un paramètre et non
 // `DateTime.now()` : c'est ce qui permet de les éprouver à une date choisie.
 //
+// ⚠ UNE ORIENTATION NE PARLE QUE DES DEVOIRS. Décision de l'école du
+// 11/12/2026. Jusque-là, « À faire maintenant » mêlait les devoirs aux
+// absences non justifiées, aux cours déposés et aux exercices disponibles —
+// sept motifs pour une rubrique qui en montre trois. L'élève y cherchait ce
+// qu'il devait RENDRE au milieu de ce qu'il pouvait LIRE, et un devoir hors
+// délai pouvait se retrouver chassé de l'écran par trois cours déposés la
+// veille.
+//
+// Ce qui en est sorti n'est pas perdu : les absences restent dans « Mes
+// statistiques » et dans « Ma situation », qui seule permet d'en voir les
+// dates ; les cours et les exercices ont leur rubrique dans la barre du bas,
+// avec leur compte. Ils n'avaient simplement rien à faire dans une liste
+// d'urgences — un cours déposé ne se rend pas.
+//
+// Si l'on devait un jour y remettre autre chose, il faudrait d'abord se
+// demander ce que l'élève PERD à ne plus le voir ici, et non ce qu'il gagne
+// à le voir : c'est l'encombrement qui tue cette rubrique, pas le manque.
+//
 // ⚠ CE QU'UNE ORIENTATION NE DOIT JAMAIS ÊTRE : un jugement sur l'élève.
 // La règle de l'école est qu'il voit des **faits** — un devoir à rendre,
 // une absence non justifiée, un cours déposé —, pas une appréciation de sa
@@ -43,9 +61,6 @@ enum MotifOrientation {
   devoirHorsDelai,
   devoirProche,
   devoirsEnAttente,
-  absencesNonJustifiees,
-  nouveauxCours,
-  exercicesDisponibles,
   ajour,
 }
 
@@ -103,7 +118,6 @@ const int joursDepotRecent = 7;
 List<OrientationEleve> orientationsDeLeleve({
   required Iterable<Cours> ressources,
   required Iterable<MaComposition> compositions,
-  required Iterable<Absence> absences,
   required DateTime maintenant,
 }) {
   final jour = DateTime(maintenant.year, maintenant.month, maintenant.day);
@@ -111,11 +125,6 @@ List<OrientationEleve> orientationsDeLeleve({
   final devoirs = ressources
       .where((r) => r.type == TypeRessource.devoir)
       .toList();
-  final cours = ressources.where((r) => r.type == TypeRessource.cours).toList();
-  final exercices = ressources
-      .where((r) => r.type == TypeRessource.exercice)
-      .toList();
-
   final parDevoir = {for (final c in compositions) c.devoirId: c};
   final piles = repartirDevoirs(
     devoirs,
@@ -156,14 +165,6 @@ List<OrientationEleve> orientationsDeLeleve({
     ...proches.map((d) => d.id),
   };
   final enAttente = aRendre.where((d) => !deja.contains(d.id)).toList();
-
-  final nonJustifiees = absences.where((a) => !a.justifiee).length;
-
-  final recents = cours
-      .where(
-        (c) => jour.difference(_jourDe(c.createdAt)).inDays <= joursDepotRecent,
-      )
-      .length;
 
   final trouvees = <OrientationEleve>[];
 
@@ -233,26 +234,6 @@ List<OrientationEleve> orientationsDeLeleve({
     );
   }
 
-  if (nonJustifiees > 0) {
-    trouvees.add(
-      OrientationEleve(
-        motif: MotifOrientation.absencesNonJustifiees,
-        niveau: NiveauOrientation.attention,
-        titre: _pluriel(
-          nonJustifiees,
-          'Une absence reste non justifiée',
-          '$nonJustifiees absences restent non justifiées',
-        ),
-        detail:
-            'Portez votre justificatif au bureau de la scolarité : lui seul '
-            'peut la régulariser.',
-        // Rien à ouvrir : la régularisation se fait au bureau. La rubrique
-        // « Ma situation » montre tout de même le détail des dates.
-        mene: RubriqueEleve.situation,
-      ),
-    );
-  }
-
   if (enAttente.isNotEmpty) {
     trouvees.add(
       OrientationEleve(
@@ -269,43 +250,6 @@ List<OrientationEleve> orientationsDeLeleve({
     );
   }
 
-  if (recents > 0) {
-    trouvees.add(
-      OrientationEleve(
-        motif: MotifOrientation.nouveauxCours,
-        niveau: NiveauOrientation.information,
-        titre: _pluriel(
-          recents,
-          'Un cours a été déposé cette semaine',
-          '$recents cours ont été déposés cette semaine',
-        ),
-        // Le document se LIT dans l'application ; il ne se range pas dans
-        // le téléphone. La même promesse fausse traînait sur l'écran des
-        // cours — corrigée là aussi.
-        detail:
-            "Ouvrez le document pendant que vous avez du réseau : il "
-            "n'est pas conservé dans l'appareil.",
-        mene: RubriqueEleve.cours,
-      ),
-    );
-  }
-
-  if (exercices.isNotEmpty) {
-    trouvees.add(
-      OrientationEleve(
-        motif: MotifOrientation.exercicesDisponibles,
-        niveau: NiveauOrientation.information,
-        titre: _pluriel(
-          exercices.length,
-          'Un exercice d’application est disponible',
-          '${exercices.length} exercices d’application sont disponibles',
-        ),
-        detail: 'Ils suivent les leçons de votre phase. Ils ne sont pas notés.',
-        mene: RubriqueEleve.exercices,
-      ),
-    );
-  }
-
   // Rien à signaler : on le dit, plutôt que de laisser un blanc. Un blanc se
   // lit comme une panne.
   if (trouvees.isEmpty) {
@@ -313,10 +257,10 @@ List<OrientationEleve> orientationsDeLeleve({
       OrientationEleve(
         motif: MotifOrientation.ajour,
         niveau: NiveauOrientation.satisfaction,
-        titre: 'Vous êtes à jour',
+        titre: 'Aucun devoir à rendre',
         detail:
-            'Aucun devoir à rendre, aucune absence à régulariser. Les '
-            'nouveautés de votre phase paraîtront ici.',
+            'Vous avez remis tout ce qui vous était demandé. Le prochain '
+            'devoir de votre phase paraîtra ici.',
       ),
     ];
   }
@@ -324,9 +268,6 @@ List<OrientationEleve> orientationsDeLeleve({
   trouvees.sort((a, b) => a.niveau.index.compareTo(b.niveau.index));
   return trouvees.take(maxOrientations).toList();
 }
-
-DateTime _jourDe(DateTime quand) =>
-    DateTime(quand.year, quand.month, quand.day);
 
 String _pluriel(int combien, String un, String plusieurs) =>
     combien <= 1 ? un : plusieurs;

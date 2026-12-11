@@ -66,12 +66,17 @@ List<OrientationEleve> orienter({
   List<MaComposition> compositions = const [],
   List<Absence> absences = const [],
   DateTime? maintenant,
-}) => orientationsDeLeleve(
-  ressources: ressources,
-  compositions: compositions,
-  absences: absences,
-  maintenant: maintenant ?? leJour,
-);
+}) {
+  // `absences` est reçu et VOLONTAIREMENT pas transmis : depuis le
+  // 11/12/2026 la rubrique ne parle que des devoirs, et le garder ici permet
+  // aux épreuves d'écrire « même avec une absence non justifiée, rien ne
+  // paraît ». Le jour où quelqu'un le rebranchera, elles tomberont.
+  return orientationsDeLeleve(
+    ressources: ressources,
+    compositions: compositions,
+    maintenant: maintenant ?? leJour,
+  );
+}
 
 Set<MotifOrientation> motifs(List<OrientationEleve> liste) =>
     liste.map((o) => o.motif).toSet();
@@ -204,55 +209,61 @@ void main() {
         isNotEmpty,
         reason:
             'Un blanc se lit comme une panne. Il doit toujours rester au '
-            'moins « Vous êtes à jour ».',
+            'moins « Aucun devoir à rendre ».',
       );
     });
   });
 
-  group('l’assiduité', () {
-    test('une absence non justifiée se signale', () {
+  group('la rubrique ne parle que des devoirs', () {
+    // Décision de l'école du 11/12/2026. « À faire maintenant » mêlait les
+    // devoirs aux absences, aux cours déposés et aux exercices : l'élève y
+    // cherchait ce qu'il devait RENDRE au milieu de ce qu'il pouvait LIRE.
+    //
+    // Ce qui en est sorti n'est pas perdu — les absences restent dans
+    // « Mes statistiques » et « Ma situation », les cours et exercices ont
+    // leur rubrique — mais plus rien de cela ne doit remonter ici.
+
+    test('une absence non justifiée n’y paraît pas', () {
       final trouve = orienter(absences: [_absence('a1', justifiee: false)]);
-      expect(
-        motifs(trouve),
-        contains(MotifOrientation.absencesNonJustifiees),
-      );
-      expect(trouve.first.detail, contains('bureau de la scolarité'));
+      expect(motifs(trouve), {MotifOrientation.ajour});
     });
 
-    test('une absence justifiée ne se signale pas', () {
-      final trouve = orienter(absences: [_absence('a1', justifiee: true)]);
-      expect(
-        motifs(trouve),
-        isNot(contains(MotifOrientation.absencesNonJustifiees)),
-      );
-    });
-  });
-
-  group('les nouveautés', () {
-    test('un cours déposé cette semaine est une nouveauté', () {
+    test('un cours déposé cette semaine n’y paraît pas', () {
       final trouve = orienter(
         ressources: [
-          _ressource(
-            'c1',
-            TypeRessource.cours,
-            depot: DateTime(2026, 11, 29),
-          ),
+          _ressource('c1', TypeRessource.cours, depot: DateTime(2026, 11, 29)),
         ],
       );
-      expect(motifs(trouve), contains(MotifOrientation.nouveauxCours));
+      expect(motifs(trouve), {MotifOrientation.ajour});
     });
 
-    test('un cours déposé le mois dernier ne l’est plus', () {
+    test('un exercice disponible n’y paraît pas', () {
+      final trouve = orienter(
+        ressources: [_ressource('e1', TypeRessource.exercice)],
+      );
+      expect(motifs(trouve), {MotifOrientation.ajour});
+    });
+
+    test('un devoir, lui, y paraît toujours', () {
       final trouve = orienter(
         ressources: [
-          _ressource(
-            'c1',
-            TypeRessource.cours,
-            depot: DateTime(2026, 10, 1),
-          ),
+          _ressource('d1', TypeRessource.devoir, remise: DateTime(2026, 12, 1)),
         ],
       );
-      expect(motifs(trouve), isNot(contains(MotifOrientation.nouveauxCours)));
+      expect(motifs(trouve), isNot(contains(MotifOrientation.ajour)));
+    });
+
+    test('l’énuméré lui-même ne porte que des devoirs', () {
+      // Cette épreuve tombe dès qu'un motif s'ajoute. C'est son travail :
+      // elle force à se demander si le nouveau venu se REND, ou s'il se lit
+      // ailleurs.
+      expect(MotifOrientation.values, [
+        MotifOrientation.compositionOuverte,
+        MotifOrientation.devoirHorsDelai,
+        MotifOrientation.devoirProche,
+        MotifOrientation.devoirsEnAttente,
+        MotifOrientation.ajour,
+      ]);
     });
   });
 
@@ -337,7 +348,10 @@ void main() {
     // ci-dessous passerait au vert sur rien.
     expect(
       motifs(tous).length,
-      greaterThanOrEqualTo(7),
+      // Tous les motifs, sans exception : depuis que la rubrique ne parle
+      // que des devoirs, il n'y en a plus assez pour qu'un seul échappe au
+      // relecteur. Le seuil valait 7 quand ils étaient sept.
+      MotifOrientation.values.length,
       reason:
           'Seuls ${motifs(tous).length} motifs sur ${MotifOrientation.values.length} '
           'sont exercés : le reste du texte n’est pas relu.',

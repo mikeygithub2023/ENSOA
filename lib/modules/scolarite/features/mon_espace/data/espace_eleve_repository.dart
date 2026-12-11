@@ -33,11 +33,13 @@
 
 import 'package:sig_ensoa/core/reprise.dart';
 import 'package:sig_ensoa/core/supabase_client.dart';
+import '../evolution_niveau.dart';
 import '../niveaux_matieres.dart';
 import '../regles.dart';
 
 // Les modèles et les règles de tri vivent dans `regles.dart`, sans réseau :
 // ce sont elles qui s'éprouvent, et ce fichier n'est plus que le transport.
+export '../evolution_niveau.dart';
 export '../niveaux_matieres.dart';
 export '../regles.dart';
 
@@ -123,6 +125,22 @@ class EspaceEleveRepository {
       () => scolarite.rpc('mon_profil_matieres'),
     );
     return niveauxParMatiere([
+      for (final ligne in rows as List) ligne as Map<String, dynamic>,
+    ]);
+  }
+
+  /// L'évolution de son palier, contrôle après contrôle : une courbe
+  /// générale et une par matière.
+  ///
+  /// Même règle que ci-dessus, et un cran plus sensible : une courbe invite
+  /// à lisser, et une hauteur lissée serait la note. Le serveur ne rend donc
+  /// que des paliers — trois hauteurs, pas une de plus. Voir
+  /// `evolution_niveau.dart`, qui porte l'avertissement en entier.
+  Future<List<CourbeNiveau>> monEvolutionNiveau() async {
+    final rows = await avecReprise(
+      () => scolarite.rpc('mon_evolution_niveau'),
+    );
+    return courbesDeNiveau([
       for (final ligne in rows as List) ligne as Map<String, dynamic>,
     ]);
   }

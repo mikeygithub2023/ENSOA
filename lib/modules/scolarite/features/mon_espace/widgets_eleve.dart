@@ -470,9 +470,6 @@ IconData _icone(MotifOrientation motif) => switch (motif) {
   MotifOrientation.devoirHorsDelai => Icons.priority_high_rounded,
   MotifOrientation.devoirProche => Icons.event_available_outlined,
   MotifOrientation.devoirsEnAttente => Icons.assignment_outlined,
-  MotifOrientation.absencesNonJustifiees => Icons.event_busy_outlined,
-  MotifOrientation.nouveauxCours => Icons.auto_stories_outlined,
-  MotifOrientation.exercicesDisponibles => Icons.fitness_center_outlined,
   MotifOrientation.ajour => Icons.verified_outlined,
 };
 

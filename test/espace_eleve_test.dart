@@ -70,9 +70,23 @@ class _DepotFactice extends EspaceEleveRepository {
   _DepotFactice({
     this.questions = const [],
     this.compositions = const [],
+    this.niveaux = const [],
+    this.courbes = const [],
     this.secondesRestantes,
     this.echoueALOuverture,
   });
+
+  /// Le palier par matière et son évolution. Vides par défaut : l'écran doit
+  /// alors dire qu'aucune matière n'est évaluée, et surtout ne rien laisser
+  /// paraître qui ressemble à une note.
+  final List<NiveauParMatiere> niveaux;
+  final List<CourbeNiveau> courbes;
+
+  @override
+  Future<List<NiveauParMatiere>> mesNiveauxParMatiere() async => niveaux;
+
+  @override
+  Future<List<CourbeNiveau>> monEvolutionNiveau() async => courbes;
 
   final List<QuestionSujet> questions;
 
@@ -596,6 +610,8 @@ void main() {
       List<Cours> ressources = const [],
       List<MaComposition> compositions = const [],
       List<Absence> absences = const [],
+      List<NiveauParMatiere> niveaux = const [],
+      List<CourbeNiveau> courbes = const [],
     }) async {
       tester.view.physicalSize = const Size(1200, 4200);
       tester.view.devicePixelRatio = 1.0;
@@ -606,7 +622,11 @@ void main() {
           overrides: [
             coursByClasseProvider.overrideWith((ref, _) async => ressources),
             espaceEleveRepositoryProvider.overrideWithValue(
-              _DepotFactice(compositions: compositions),
+              _DepotFactice(
+                compositions: compositions,
+                niveaux: niveaux,
+                courbes: courbes,
+              ),
             ),
             absencesByApprenantProvider.overrideWith((ref, _) async => absences),
             permissionsByApprenantProvider.overrideWith(
@@ -636,19 +656,76 @@ void main() {
       expect(find.textContaining('dépassé'), findsOneWidget);
     });
 
-    testWidgets('il porte les trois sections annoncées', (tester) async {
+    testWidgets('il porte les quatre sections annoncées', (tester) async {
       await monter(tester, ressources: [ressource('c1', TypeRessource.cours)]);
       expect(find.text('À faire maintenant'), findsOneWidget);
+      expect(find.text('Mon niveau par matière'), findsOneWidget);
       expect(find.text('Mon avancement'), findsOneWidget);
       expect(find.text('Mes statistiques'), findsOneWidget);
-      expect(find.text('Accès direct'), findsOneWidget);
     });
 
-    testWidgets('le menu mène aux trois rubriques', (tester) async {
+    // La garde contre le retour du menu. « Accès direct » doublait la barre
+    // du bas ; l'école l'a retiré le 11/12/2026. Ces trois libellés
+    // n'appartenaient qu'à lui : s'ils reparaissent sur le tableau de bord,
+    // c'est qu'on l'a remis sans le décider.
+    testWidgets('le menu en double ne reparaît pas', (tester) async {
       await monter(tester, ressources: [ressource('c1', TypeRessource.cours)]);
-      expect(find.text('Mes cours'), findsOneWidget);
-      expect(find.text('Mes exercices'), findsOneWidget);
-      expect(find.text('Mes devoirs'), findsOneWidget);
+      expect(find.text('Accès direct'), findsNothing);
+      expect(find.text('Mes cours'), findsNothing);
+      expect(find.text('Mes exercices'), findsNothing);
+      expect(find.text('Mes devoirs'), findsNothing);
+    });
+
+    // La rubrique ne parle que des devoirs. Un cours déposé et un exercice
+    // disponible ne doivent rien y mettre : seule la mention « aucun devoir
+    // à rendre » reste.
+    testWidgets('à faire maintenant ne porte que des devoirs', (tester) async {
+      await monter(
+        tester,
+        ressources: [
+          ressource('c1', TypeRessource.cours),
+          ressource('e1', TypeRessource.exercice),
+        ],
+        absences: [
+          Absence(
+            id: 'a1',
+            apprenantId: 'app-1',
+            divisionId: 'div-dfi',
+            classeId: 'phase-fcb',
+            dateDebut: DateTime(2026, 11, 20),
+            justifiee: false,
+          ),
+        ],
+      );
+
+      expect(find.text('Aucun devoir à rendre'), findsOneWidget);
+      expect(find.textContaining('absence'), findsNothing);
+      expect(find.textContaining('déposé'), findsNothing);
+    });
+
+    // Les courbes : elles se dessinent, et elles ne portent aucun chiffre
+    // tiré d'une note — l'axe est étiqueté en mots.
+    testWidgets('mon avancement trace la courbe du palier', (tester) async {
+      await monter(
+        tester,
+        ressources: [ressource('c1', TypeRessource.cours)],
+        courbes: courbesDeNiveau([
+          {'rang': 1, 'niveau_atteint': 'faible'},
+          {'rang': 2, 'niveau_atteint': 'moyen'},
+          {
+            'matiere_nom': 'TOPOGRAPHIE',
+            'rang': 1,
+            'niveau_atteint': 'fort',
+          },
+        ]),
+      );
+
+      expect(find.text('Toutes matières'), findsOneWidget);
+      expect(find.text('TOPOGRAPHIE'), findsOneWidget);
+      expect(find.text('Acquis'), findsWidgets);
+      expect(find.textContaining('En progression'), findsWidgets);
+      // Un seul point ne dessine pas de courbe : la matière le dit.
+      expect(find.textContaining('Un seul contrôle'), findsOneWidget);
     });
 
     // L'épreuve qui compte. Tout ce qui s'affiche doit être un dénombrement.
@@ -701,7 +778,8 @@ void main() {
 
       // La garde de la garde : si la vue ne s'était pas construite, la
       // boucle ci-dessus passerait au vert sur une chaîne vide.
-      expect(textes, contains('copies remises'));
+      expect(textes, contains('à faire maintenant'));
+      expect(textes, contains('mon avancement'));
     });
 
     // Rien d'écrivable : le tableau de bord ne modifie aucune donnée. Un

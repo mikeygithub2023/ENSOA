@@ -24,3 +24,12 @@ final mesNiveauxParMatiereProvider =
     FutureProvider.autoDispose<List<NiveauParMatiere>>(
       (ref) => ref.watch(espaceEleveRepositoryProvider).mesNiveauxParMatiere(),
     );
+
+/// L'évolution de son palier, contrôle après contrôle.
+///
+/// `autoDispose` pour la même raison que le palier : une note saisie ce
+/// matin doit allonger la courbe dès que l'élève rouvre son espace.
+final monEvolutionNiveauProvider =
+    FutureProvider.autoDispose<List<CourbeNiveau>>(
+      (ref) => ref.watch(espaceEleveRepositoryProvider).monEvolutionNiveau(),
+    );
