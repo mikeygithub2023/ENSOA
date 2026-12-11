@@ -25,6 +25,7 @@ import 'data/mouvements_repository.dart';
 import 'providers/mouvements_providers.dart';
 import 'grade_defaults.dart';
 import 'providers/apprenants_providers.dart';
+import 'package:sig_ensoa/core/telephone.dart';
 
 const _situationMatrimonialeOptions = [
   'Célibataire',
@@ -1431,7 +1432,7 @@ class _RegisterApprenantDialogState
             'Grade': draft.grade ?? '—',
             'Nom': draft.nom,
             'Prénoms': draft.prenom,
-            'Téléphone': draft.telephone ?? '—',
+            'Téléphone': telephoneLisible(draft.telephone),
             'Né(e) le': draft.dateNaissance == null
                 ? '—'
                 : DateFormat('dd/MM/yyyy').format(draft.dateNaissance!),
@@ -1477,7 +1478,7 @@ class _RegisterApprenantDialogState
           rows: {
             'Contact d\'urgence': draft.urgenceNom ?? '—',
             'Lien de parenté': draft.urgenceLien ?? '—',
-            'Contact(s)': draft.urgenceContact ?? '—',
+            'Contact(s)': telephoneLisible(draft.urgenceContact),
             'Taille': draft.tailleCm != null ? '${draft.tailleCm} cm' : '—',
             'Poids': draft.poidsKg != null ? '${draft.poidsKg} kg' : '—',
             'Groupe sanguin': draft.groupeSanguin ?? '—',

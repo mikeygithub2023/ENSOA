@@ -56,6 +56,7 @@ import '../apprenants/providers/apprenants_providers.dart';
 import '../apprenants/providers/permissions_providers.dart';
 import '../matieres/providers/matieres_providers.dart';
 import 'widgets_eleve.dart';
+import 'package:sig_ensoa/core/telephone.dart';
 
 final _dateFmt = DateFormat('dd/MM/yyyy');
 
@@ -260,7 +261,12 @@ class _Fiche extends ConsumerWidget {
               libelle: classe?.type == ClasseType.stage ? 'Stage' : 'Phase',
               valeur: classe?.nom,
             ),
-            _Champ(libelle: 'Téléphone', valeur: apprenant.telephone),
+            _Champ(
+              libelle: 'Téléphone',
+              // `vide: ''` : sans numéro, la rubrique disparaît au lieu de
+              // montrer un tiret — `_Champ` se replie sur une valeur vide.
+              valeur: telephoneLisible(apprenant.telephone, vide: ''),
+            ),
             _Champ(libelle: 'Courriel', valeur: apprenant.email),
           ],
         ),

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import 'package:sig_ensoa/core/erreurs.dart';
+import 'package:sig_ensoa/core/telephone.dart';
 import 'package:sig_ensoa/core/theme.dart' hide AlertLevel, AlertLevelColor;
 import '../../models/absence.dart';
 import '../../models/apprenant.dart';
@@ -70,19 +71,6 @@ String _naissanceEtAge(DateTime? naissance) {
 /// Regroupe les chiffres d'un numéro par paires ("0908070405" ->
 /// "09 08 07 04 05") pour l'affichage. Les caractères non numériques
 /// (espaces déjà présents, "RAS", etc.) sont laissés tels quels.
-String _formatPhone(String? value) {
-  if (value == null || value.trim().isEmpty) return '—';
-  final digits = value.replaceAll(RegExp(r'\D'), '');
-  if (digits.isEmpty) return value;
-  final buffer = StringBuffer();
-  for (var i = 0; i < digits.length; i += 2) {
-    if (i > 0) buffer.write(' ');
-    final end = i + 2 > digits.length ? digits.length : i + 2;
-    buffer.write(digits.substring(i, end));
-  }
-  return buffer.toString();
-}
-
 /// Panneau d'identité/carrière d'un apprenant — reprend toutes les rubriques
 /// de la fiche signalétique saisies à l'enregistrement, avec les actions
 /// Modifier/Supprimer, puis ses statistiques personnelles et le détail de
@@ -431,7 +419,7 @@ class ApprenantDetailView extends ConsumerWidget {
                                   children: [
                                     _InfoRow(
                                       label: 'Téléphone',
-                                      value: _formatPhone(apprenant.telephone),
+                                      value: telephoneLisible(apprenant.telephone),
                                     ),
                                     _InfoRow(
                                       label: 'Sexe',
@@ -596,7 +584,7 @@ class ApprenantDetailView extends ConsumerWidget {
                           ),
                           _InfoRow(
                             label: 'Contact(s)',
-                            value: _formatPhone(apprenant.urgenceContact),
+                            value: telephoneLisible(apprenant.urgenceContact),
                           ),
                           _InfoRow(
                             label: 'Taille / Poids',
