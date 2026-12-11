@@ -16,6 +16,7 @@
 // de toute façon pas la note à cette couche.
 
 import 'package:flutter/material.dart';
+import 'package:sig_ensoa/core/format.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -559,7 +560,8 @@ class CarteDevoir extends StatelessWidget {
                           if (remise != null)
                             (
                               Icons.event_outlined,
-                              'À rendre le ${_jourFmt.format(remise)}',
+                              'À rendre le '
+                                  '${jourEtHeure(remise, _jourFmt.format(remise))}',
                             ),
                           if (devoir.dureeLabel != null)
                             (

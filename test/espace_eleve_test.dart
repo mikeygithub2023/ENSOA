@@ -633,6 +633,10 @@ void main() {
       List<Absence> absences = const [],
       List<NiveauParMatiere> niveaux = const [],
       List<CourbeNiveau> courbes = const [],
+      // Ces deux listes étaient codées vides, si bien qu'aucune épreuve ne
+      // pouvait voir les pastilles de l'en-tête. Elles s'ouvrent ici.
+      List<Division> divisions = const [],
+      List<Classe> classes = const [],
     }) async {
       tester.view.physicalSize = const Size(1200, 4200);
       tester.view.devicePixelRatio = 1.0;
@@ -655,8 +659,8 @@ void main() {
             permissionsByApprenantProvider.overrideWith(
               (ref, _) async => const <Permission>[],
             ),
-            divisionsProvider.overrideWith((ref) async => const <Division>[]),
-            classesListProvider.overrideWith((ref) async => const <Classe>[]),
+            divisionsProvider.overrideWith((ref) async => divisions),
+            classesListProvider.overrideWith((ref) async => classes),
           ],
           child: MaterialApp(
             home: Scaffold(
@@ -764,15 +768,30 @@ void main() {
         tester,
         ressources: [ressource('c1', TypeRessource.cours)],
         courbes: courbesDeNiveau([
+          // La générale arrive bel et bien du serveur. C'est l'écran qui
+          // l'écarte, et c'est cela qu'on éprouve ici.
           {'rang': 1, 'niveau_atteint': 'faible'},
           {'rang': 2, 'niveau_atteint': 'moyen'},
-          {'matiere_nom': 'TOPOGRAPHIE', 'rang': 1, 'niveau_atteint': 'fort'},
+          {'matiere_nom': 'TOPOGRAPHIE', 'rang': 1, 'niveau_atteint': 'faible'},
+          {'matiere_nom': 'TOPOGRAPHIE', 'rang': 2, 'niveau_atteint': 'moyen'},
+          {'matiere_nom': 'SECOURISME', 'rang': 1, 'niveau_atteint': 'fort'},
         ]),
       );
 
-      expect(find.text('Toutes matières'), findsOneWidget);
+      expect(
+        find.text('Toutes matières'),
+        findsNothing,
+        reason:
+            'la courbe générale moyennait tout et ne changeait de palier '
+            "qu'une fois sur quarante contrôles ; une ligne plate au-dessus "
+            "de courbes vivantes se lit comme une panne, elle a quitté "
+            "l'écran le 11/12/2026",
+      );
       expect(find.text('TOPOGRAPHIE'), findsOneWidget);
+      expect(find.text('SECOURISME'), findsOneWidget);
       expect(find.text('Acquis'), findsWidgets);
+      // Le sens de la générale n'est pas perdu : il est dit en mots, dans
+      // l'appoint du titre de section.
       expect(find.textContaining('En progression'), findsWidgets);
       // Un seul point ne dessine pas de courbe : la matière le dit.
       expect(find.textContaining('Un seul contrôle'), findsOneWidget);
@@ -795,6 +814,7 @@ void main() {
         courbes: courbesDeNiveau([
           for (var rang = 1; rang <= 6; rang++)
             {
+              'matiere_nom': 'TOPOGRAPHIE',
               'rang': rang,
               'niveau_atteint': ['faible', 'moyen', 'fort'][rang % 3],
             },
@@ -822,6 +842,78 @@ void main() {
         find.text('Moyen'),
         findsWidgets,
         reason: "l'axe se lit en mots ; un chiffre se prendrait pour une note",
+      );
+    });
+
+    // LA FENÊTRE DE NEUF CONTRÔLES.
+    //
+    // Au-delà, le graphe doit S'ÉTENDRE et coulisser, pas se comprimer :
+    // quarante points écrasés dans la largeur d'un téléphone ne font plus
+    // une courbe. Le seul `SingleChildScrollView` de cet écran est celui du
+    // tracé — le corps de la page est un `ListView` —, donc sa présence
+    // au-dessus du graphe dit exactement si le coulissement est armé.
+    testWidgets('au-delà de neuf contrôles la courbe coulisse', (tester) async {
+      Future<void> avec(int nombre) => monter(
+        tester,
+        courbes: courbesDeNiveau([
+          for (var rang = 1; rang <= nombre; rang++)
+            {
+              'matiere_nom': 'TOPOGRAPHIE',
+              'rang': rang,
+              'niveau_atteint': 'moyen',
+            },
+        ]),
+      );
+
+      final coulisse = find.ancestor(
+        of: find.byType(LineChart),
+        matching: find.byType(SingleChildScrollView),
+      );
+
+      await avec(9);
+      expect(
+        coulisse,
+        findsNothing,
+        reason: "neuf contrôles tiennent à l'écran : rien à faire coulisser",
+      );
+
+      await avec(10);
+      expect(
+        coulisse,
+        findsOneWidget,
+        reason: 'le dixième contrôle déborde la fenêtre : le graphe coulisse',
+      );
+    });
+
+    // LA PASTILLE DE PHASE, celle qui disait « FCB », a quitté l'en-tête le
+    // 11/12/2026 : l'élève sait dans quelle phase il est. Celle de division
+    // reste. L'épreuve sert les deux listes pour de vrai — avant ce jour le
+    // harnais les servait vides, donc rien ne pouvait être vérifié ici.
+    testWidgets("l'en-tête nomme la division, jamais la phase", (tester) async {
+      await monter(
+        tester,
+        divisions: const [
+          Division(id: 'div-dfi', code: 'DFI', nom: 'FORMATION INITIALE'),
+        ],
+        classes: const [
+          Classe(
+            id: 'phase-fcb',
+            divisionId: 'div-dfi',
+            type: ClasseType.phase,
+            nom: 'FCB',
+          ),
+        ],
+      );
+
+      expect(
+        find.text('FCB'),
+        findsNothing,
+        reason: "la phase ne s'affiche plus dans l'en-tête de l'élève",
+      );
+      expect(
+        find.text('FORMATION INITIALE'),
+        findsOneWidget,
+        reason: 'la division reste : elle situe l\'élève dans l\'école',
       );
     });
 

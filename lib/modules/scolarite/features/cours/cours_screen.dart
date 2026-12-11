@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:sig_ensoa/core/format.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
@@ -451,7 +452,7 @@ class _RessourceTileState extends ConsumerState<_RessourceTile> {
       if (widget.matiereNom != null) widget.matiereNom!,
       if (ressource.dateSeance != null)
         '${ressource.type == TypeRessource.cours ? 'Séance du' : 'Remis le'} '
-            '${_dateFmt.format(ressource.dateSeance!)}',
+            '${jourEtHeure(ressource.dateSeance!, _dateFmt.format(ressource.dateSeance!))}',
       if (widget.coursParent != null)
         'Suite de « ${widget.coursParent!.titre} »',
     ].join(' · ');
@@ -502,7 +503,9 @@ class _RessourceTileState extends ConsumerState<_RessourceTile> {
             const SizedBox(width: 16),
             if (ressource.dateRemise != null) ...[
               StatusChip(
-                label: 'À rendre le ${_dateFmt.format(ressource.dateRemise!)}',
+                label:
+                    'À rendre le '
+                    '${jourEtHeure(ressource.dateRemise!, _dateFmt.format(ressource.dateRemise!))}',
                 level: ressource.echeanceDepassee
                     ? AlertLevel.critical
                     : AlertLevel.warning,

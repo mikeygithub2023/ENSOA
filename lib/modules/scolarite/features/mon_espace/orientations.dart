@@ -144,17 +144,23 @@ List<OrientationEleve> orientationsDeLeleve({
   // fausse.
   final ouvertes = aRendre.where((d) => parDevoir.containsKey(d.id)).toList();
 
+  // LE RETARD SE JUGE À L'INSTANT, PAS AU JOUR. `finDeLecheance` porte la
+  // règle : l'heure quand il y en a une, le lendemain à zéro heure sinon.
+  // Ne la recopiez pas ici — deux versions du même calcul finiraient par
+  // diverger d'une journée, et l'écart ne se verrait qu'un jour sur trente.
   final horsDelai = aRendre.where((d) {
-    final remise = d.dateRemise;
-    return remise != null &&
-        DateTime(remise.year, remise.month, remise.day).isBefore(jour);
+    final fin = d.finDeLecheance;
+    return fin != null && fin.isBefore(maintenant);
   }).toList();
 
+  // « Proche » se compte en JOURS, et sur le jour d'échéance lui-même : un
+  // devoir dû aujourd'hui à 16 h reste à zéro jour, pas à un.
   final proches = aRendre.where((d) {
     final remise = d.dateRemise;
-    if (remise == null) return false;
+    final fin = d.finDeLecheance;
+    if (remise == null || fin == null) return false;
+    if (fin.isBefore(maintenant)) return false;
     final echeance = DateTime(remise.year, remise.month, remise.day);
-    if (echeance.isBefore(jour)) return false;
     return echeance.difference(jour).inDays <= joursEcheanceProche;
   }).toList()..sort((a, b) => a.dateRemise!.compareTo(b.dateRemise!));
 

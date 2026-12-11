@@ -372,14 +372,32 @@ TacheQuotidienne _quotidienneFromRow(Map<String, dynamic> row) =>
         (p) => p.name == row['priorite'],
         orElse: () => PrioriteTache.normale,
       ),
-      assigneA: row['assigne_a'] as String,
+      // `assigne_a` reste servi par la base et vaut le premier destinataire.
+      // On s'en sert de repli pour qu'une base pas encore migrée — ou une
+      // réponse en cache — ne rende pas une tâche sans personne.
+      assignes: _texteListe(row['assignes']).isEmpty
+          ? [row['assigne_a'] as String]
+          : _texteListe(row['assignes']),
+      assignesNoms: _texteListe(row['assignes_noms']).isEmpty
+          ? [(row['assigne_nom'] as String?) ?? '']
+          : _texteListe(row['assignes_noms']),
       creePar: row['cree_par'] as String?,
-      assigneNom: (row['assigne_nom'] as String?) ?? '',
       creeParNom: (row['cree_par_nom'] as String?) ?? '',
       termineeLe: row['terminee_le'] != null
           ? DateTime.parse(row['terminee_le'] as String)
           : null,
+      termineePar: row['terminee_par'] as String?,
+      termineeParNom: (row['terminee_par_nom'] as String?) ?? '',
     );
+
+/// Un tableau Postgres arrive en `List<dynamic>`, et rien du tout quand la
+/// colonne n'existe pas encore côté base.
+List<String> _texteListe(Object? brut) => brut is List
+    ? [
+        for (final x in brut)
+          if (x != null) x.toString(),
+      ]
+    : const [];
 
 /// Les tâches quotidiennes que la RLS laisse voir : les siennes, et celles
 /// qu'on a imputées. Les noms, l'auteur et les notifications sont l'affaire de
@@ -412,13 +430,19 @@ class TachesQuotidiennesNotifier extends Notifier<List<TacheQuotidienne>> {
     required String description,
     DateTime? echeance,
     required PrioriteTache priorite,
-    required String assigneA,
+    required List<String> assignes,
   }) async {
+    assert(assignes.isNotEmpty, 'une tâche a au moins un destinataire');
     await logistique.from('tache_quotidienne').insert({
       'description': description,
       'echeance': echeance?.toUtc().toIso8601String(),
       'priorite': priorite.name,
-      'assigne_a': assigneA,
+      'assignes': assignes,
+      // `assigne_a` est recalculé par le déclencheur, qui n'en garde que le
+      // premier : ce n'est donc pas une seconde source. On l'envoie quand
+      // même parce que la colonne est `not null` — ne pas dépendre de
+      // l'ordre déclencheur/contrainte pour une écriture aussi courante.
+      'assigne_a': assignes.first,
     });
     await refresh();
   }
@@ -428,15 +452,17 @@ class TachesQuotidiennesNotifier extends Notifier<List<TacheQuotidienne>> {
     required String description,
     DateTime? echeance,
     required PrioriteTache priorite,
-    required String assigneA,
+    required List<String> assignes,
   }) async {
+    assert(assignes.isNotEmpty, 'une tâche a au moins un destinataire');
     await logistique
         .from('tache_quotidienne')
         .update({
           'description': description,
           'echeance': echeance?.toUtc().toIso8601String(),
           'priorite': priorite.name,
-          'assigne_a': assigneA,
+          'assignes': assignes,
+          'assigne_a': assignes.first,
         })
         .eq('id', int.parse(id));
     await refresh();

@@ -149,8 +149,12 @@ void main() {
       expect(find.text('Rattaché au cours (facultatif)'), findsNothing);
       expect(find.text('Joindre'), findsNothing);
       // Ce qui lui reste en propre doit toujours être là.
-      expect(find.text('Échéance'), findsOneWidget);
+      expect(find.text('Échéance (fin)'), findsOneWidget);
       expect(find.text('Temps imparti (minutes)'), findsOneWidget);
+      // Depuis le 11/12/2026 les deux bornes portent une heure : une pour
+      // la remise aux apprenants, une pour l'échéance.
+      expect(find.text('Remise aux apprenants (début)'), findsOneWidget);
+      expect(find.text('Heure'), findsNWidgets(2));
     });
 
     testWidgets('le cours garde son document', (tester) async {

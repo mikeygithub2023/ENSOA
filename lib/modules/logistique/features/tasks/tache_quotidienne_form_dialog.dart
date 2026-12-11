@@ -11,7 +11,13 @@ import '../../data/repositories/oa_providers.dart';
 import '../../shared/widgets/widgets.dart';
 
 /// Écrit une tâche quotidienne, pour soi — ou, pour un administrateur, pour
-/// quelqu'un d'autre. La même boîte sert à la corriger.
+/// une ou PLUSIEURS autres personnes. La même boîte sert à la corriger.
+///
+/// ⚠ LA RÈGLE DU PARTAGE EST ÉCRITE SOUS LA LISTE, avant l'envoi : une tâche
+/// confiée à cinq personnes reste une seule tâche, et le premier qui la coche
+/// la ferme pour les autres. Mieux vaut la lire au moment de choisir
+/// qu'après coup — c'est pourquoi elle n'est pas reléguée dans une
+/// infobulle.
 class TacheQuotidienneFormDialog extends ConsumerStatefulWidget {
   const TacheQuotidienneFormDialog({super.key, this.tache, this.jour});
 
@@ -34,12 +40,22 @@ class _TacheQuotidienneFormDialogState
   late DateTime? _echeance = widget.tache?.echeance?.toLocal() ?? widget.jour;
   late PrioriteTache _priorite =
       widget.tache?.priorite ?? PrioriteTache.normale;
-  late String? _assigneA = widget.tache?.assigneA;
+
+  /// Les destinataires choisis, dans l'ordre. Vide veut dire « pour moi » :
+  /// c'est le cas de tous ceux qui ne sont pas administrateurs, et le défaut
+  /// d'un administrateur qui n'impute à personne.
+  late final List<String> _personnes = [...?widget.tache?.assignes];
+  final _personnelCtrl = TextEditingController();
   bool _envoi = false;
+
+  static const String _noteUneSeuleTache =
+      'Une seule tâche pour toutes : le premier qui la déclare faite la '
+      'ferme pour les autres.';
 
   @override
   void dispose() {
     _descriptionCtrl.dispose();
+    _personnelCtrl.dispose();
     super.dispose();
   }
 
@@ -100,6 +116,25 @@ class _TacheQuotidienneFormDialogState
               .toList()
         : const [];
     comptes.sort((a, b) => a.nomDUsage.compareTo(b.nomDUsage));
+
+    // Le nom d'une pastille. Le compte d'abord ; s'il a disparu, le nom que
+    // la base avait recopié sur la tâche, retrouvé par l'identifiant et non
+    // par la place — l'ordre peut avoir changé depuis.
+    String nomDe(String id) {
+      for (final c in comptes) {
+        if (c.id == id) return c.id == profil?.id ? 'Moi' : c.identiteComplete;
+      }
+      final t = widget.tache;
+      if (t != null) {
+        final i = t.assignes.indexOf(id);
+        if (i >= 0 &&
+            i < t.assignesNoms.length &&
+            t.assignesNoms[i].isNotEmpty) {
+          return t.assignesNoms[i];
+        }
+      }
+      return 'Compte retiré';
+    }
 
     return AlertDialog(
       scrollable: true,
@@ -183,28 +218,69 @@ class _TacheQuotidienneFormDialogState
               // la leur, et la base refuserait toute autre chose.
               if (administrateur) ...[
                 const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  initialValue: _assigneA ?? profil?.id,
-                  decoration: const InputDecoration(labelText: 'Imputée à'),
-                  items: [
-                    if (profil != null &&
-                        !comptes.any((c) => c.id == profil.id))
-                      DropdownMenuItem(
-                        value: profil.id,
-                        child: const Text('Moi'),
-                      ),
-                    for (final c in comptes)
-                      DropdownMenuItem(
-                        value: c.id,
-                        child: Text(
-                          c.id == profil?.id ? 'Moi' : c.identiteComplete,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  onChanged: (v) => setState(() => _assigneA = v),
+                LayoutBuilder(
+                  builder: (context, contraintes) => DropdownMenu<String>(
+                    controller: _personnelCtrl,
+                    width: contraintes.maxWidth,
+                    menuHeight: 320,
+                    enableFilter: true,
+                    requestFocusOnTap: true,
+                    label: const Text('Imputée à'),
+                    hintText: 'Tapez un nom',
+                    dropdownMenuEntries: [
+                      // Ceux déjà pris ne sont plus proposés : on ne désigne
+                      // pas deux fois la même personne.
+                      for (final c in comptes)
+                        if (!_personnes.contains(c.id))
+                          DropdownMenuEntry(
+                            value: c.id,
+                            label: c.id == profil?.id
+                                ? 'Moi'
+                                : c.identiteComplete,
+                          ),
+                    ],
+                    onSelected: (v) => setState(() {
+                      if (v != null) _personnes.add(v);
+                      // Le champ se vide pour la suivante.
+                      _personnelCtrl.clear();
+                    }),
+                  ),
                 ),
+                const SizedBox(height: 10),
+                if (_personnes.isEmpty)
+                  Text(
+                    'Personne de choisi : la tâche est pour vous.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.35,
+                      leadingDistribution: TextLeadingDistribution.even,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  )
+                else ...[
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 2,
+                    children: [
+                      for (final id in _personnes)
+                        InputChip(
+                          label: Text(nomDe(id)),
+                          onDeleted: () =>
+                              setState(() => _personnes.remove(id)),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _noteUneSeuleTache,
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.35,
+                      leadingDistribution: TextLeadingDistribution.even,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
               ],
             ],
           ),
@@ -226,8 +302,12 @@ class _TacheQuotidienneFormDialogState
   Future<void> _submit() async {
     if (!validerFormulaire(context, _formKey)) return;
     final moi = ref.read(profilCourantProvider).value?.id;
-    final assigneA = _assigneA ?? moi;
-    if (assigneA == null) return;
+    // Personne de choisi : la tâche est pour soi. C'est le seul cas possible
+    // pour qui n'est pas administrateur, et la base le vérifie de son côté.
+    final assignes = _personnes.isNotEmpty
+        ? List<String>.from(_personnes)
+        : (moi == null ? const <String>[] : <String>[moi]);
+    if (assignes.isEmpty) return;
 
     setState(() => _envoi = true);
     final notifier = ref.read(tachesQuotidiennesProvider.notifier);
@@ -238,14 +318,14 @@ class _TacheQuotidienneFormDialogState
           description: _descriptionCtrl.text.trim(),
           echeance: _echeance,
           priorite: _priorite,
-          assigneA: assigneA,
+          assignes: assignes,
         );
       } else {
         await notifier.creer(
           description: _descriptionCtrl.text.trim(),
           echeance: _echeance,
           priorite: _priorite,
-          assigneA: assigneA,
+          assignes: assignes,
         );
       }
       if (mounted) Navigator.of(context).pop();

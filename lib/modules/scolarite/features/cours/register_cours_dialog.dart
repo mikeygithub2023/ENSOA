@@ -15,6 +15,7 @@ import 'data/cours_repository.dart';
 import 'providers/cours_providers.dart';
 
 final _dateFmt = DateFormat('dd/MM/yyyy');
+final _heureFmt = DateFormat("HH'h'mm");
 
 /// Saisie d'un cours, d'un exercice d'application ou d'un devoir.
 ///
@@ -162,6 +163,51 @@ class _RegisterCoursDialogState extends ConsumerState<_RegisterCoursDialog> {
         _dateSeance = picked;
       } else {
         _dateRemise = picked;
+      }
+    });
+  }
+
+  /// L'heure d'une des deux dates. Le champ reste inerte tant qu'aucune date
+  /// n'est posée : une heure sans jour ne veut rien dire.
+  ///
+  /// La retirer remet la date à MINUIT, ce qui est la façon de dire « sans
+  /// heure » — voir `porteUneHeure` dans `models/cours.dart`. Le devoir
+  /// reprend alors la journée entière.
+  Future<void> _choisirHeure({required bool seance}) async {
+    final base = seance ? _dateSeance : _dateRemise;
+    if (base == null) return;
+    final heure = await showTimePicker(
+      context: context,
+      initialTime: porteUneHeure(base)
+          ? TimeOfDay.fromDateTime(base)
+          : const TimeOfDay(hour: 8, minute: 0),
+    );
+    if (heure == null) return;
+    final pose = DateTime(
+      base.year,
+      base.month,
+      base.day,
+      heure.hour,
+      heure.minute,
+    );
+    setState(() {
+      if (seance) {
+        _dateSeance = pose;
+      } else {
+        _dateRemise = pose;
+      }
+    });
+  }
+
+  void _effacerHeure({required bool seance}) {
+    final base = seance ? _dateSeance : _dateRemise;
+    if (base == null) return;
+    final sansHeure = DateTime(base.year, base.month, base.day);
+    setState(() {
+      if (seance) {
+        _dateSeance = sansHeure;
+      } else {
+        _dateRemise = sansHeure;
       }
     });
   }
@@ -395,23 +441,43 @@ class _RegisterCoursDialogState extends ConsumerState<_RegisterCoursDialog> {
                     ),
                   ],
                   const SizedBox(height: 16),
+                  // UNE LIGNE PAR BORNE, date puis heure. Les cinq champs
+                  // d'un devoir sur une seule ligne tiendraient dans la
+                  // largeur, mais chaque libellé y serait tronqué — et un
+                  // libellé tronqué sur une date, c'est une date posée au
+                  // mauvais endroit.
                   Row(
                     children: [
                       Expanded(
+                        flex: 3,
                         child: _ChampDate(
                           label: _type == TypeRessource.cours
                               ? 'Date de la séance'
-                              : 'Date de remise aux apprenants',
+                              : 'Remise aux apprenants (début)',
                           value: _dateSeance,
                           onChoisir: () => _choisirDate(seance: true),
                           onEffacer: () => setState(() => _dateSeance = null),
                         ),
                       ),
-                      if (_type == TypeRessource.devoir) ...[
-                        const SizedBox(width: 12),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        flex: 2,
+                        child: _ChampHeure(
+                          value: _dateSeance,
+                          onChoisir: () => _choisirHeure(seance: true),
+                          onEffacer: () => _effacerHeure(seance: true),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_type == TypeRessource.devoir) ...[
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
                         Expanded(
+                          flex: 3,
                           child: _ChampDate(
-                            label: 'Échéance',
+                            label: 'Échéance (fin)',
                             value: _dateRemise,
                             onChoisir: () => _choisirDate(seance: false),
                             onEffacer: () => setState(() => _dateRemise = null),
@@ -419,19 +485,32 @@ class _RegisterCoursDialogState extends ConsumerState<_RegisterCoursDialog> {
                         ),
                         const SizedBox(width: 12),
                         Expanded(
-                          child: TextField(
-                            controller: _dureeController,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: 'Temps imparti (minutes)',
-                              hintText: 'Sans limite si vide',
-                            ),
+                          flex: 2,
+                          child: _ChampHeure(
+                            value: _dateRemise,
+                            onChoisir: () => _choisirHeure(seance: false),
+                            onEffacer: () => _effacerHeure(seance: false),
                           ),
                         ),
                       ],
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _dureeController,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Temps imparti (minutes)',
+                        hintText: 'Sans limite si vide',
+                      ),
+                    ),
+                  ],
                   if (_type == TypeRessource.devoir) ...[
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Sans heure, la borne vaut toute la journée : un devoir '
+                      'à rendre « le 12/12 » reste à l\'heure jusqu\'au soir.',
+                      style: TextStyle(fontSize: 11.5, height: 1.35),
+                    ),
                     const SizedBox(height: 6),
                     const Text(
                       'Le compte à rebours démarre quand l\'apprenant ouvre '
@@ -542,6 +621,46 @@ class _ChampDate extends StatelessWidget {
                 ),
         ),
         child: Text(value == null ? '' : _dateFmt.format(value!)),
+      ),
+    );
+  }
+}
+
+/// L'heure d'une date, à côté d'elle.
+///
+/// Vide tant qu'il n'y a pas d'heure, et grisé tant qu'il n'y a pas de date :
+/// une heure sans jour ne veut rien dire. Ce que l'absence d'heure SIGNIFIE
+/// est écrit sous les deux lignes, pas ici — un champ vide n'explique rien.
+class _ChampHeure extends StatelessWidget {
+  const _ChampHeure({
+    required this.value,
+    required this.onChoisir,
+    required this.onEffacer,
+  });
+
+  final DateTime? value;
+  final VoidCallback onChoisir;
+  final VoidCallback onEffacer;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = value != null;
+    final heure = porteUneHeure(value);
+    return InkWell(
+      onTap: active ? onChoisir : null,
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: 'Heure',
+          enabled: active,
+          suffixIcon: heure
+              ? IconButton(
+                  icon: const Icon(Icons.clear, size: 18),
+                  tooltip: "Retirer l'heure",
+                  onPressed: onEffacer,
+                )
+              : const Icon(Icons.schedule_outlined, size: 18),
+        ),
+        child: Text(heure ? _heureFmt.format(value!) : '—'),
       ),
     );
   }

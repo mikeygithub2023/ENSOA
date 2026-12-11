@@ -106,12 +106,26 @@ List<LigneTache> construireLignes({
         priorite: q.priorite,
         contexte: 'Tâche quotidienne',
         activiteId: null,
-        personne: q.assigneNom,
-        aMoi: q.assigneA == moi,
-        detail: q.assigneA == moi && q.imputee ? 'De ${q.creeParNom}' : null,
+        personne: q.nomsDesAssignes,
+        aMoi: q.mAttend(moi),
+        detail: _detailQuotidienne(q, moi),
         quotidienne: q,
       ),
   ];
+}
+
+/// Ce qu'une tâche quotidienne ajoute sous son titre.
+///
+/// À PLUSIEURS, LA QUESTION CHANGE. Tant qu'une tâche n'avait qu'un
+/// destinataire, la seule chose à dire était de qui elle venait. Partagée,
+/// elle se ferme au premier qui la coche : les autres doivent lire QUI l'a
+/// faite, sans quoi ils la referaient.
+String? _detailQuotidienne(TacheQuotidienne q, String? moi) {
+  if (q.faite && q.assignes.length > 1 && q.termineeParNom.isNotEmpty) {
+    return 'Faite par ${q.termineeParNom}';
+  }
+  if (q.mAttend(moi) && q.imputee) return 'De ${q.creeParNom}';
+  return null;
 }
 
 List<LigneTache> filtrerLignes(

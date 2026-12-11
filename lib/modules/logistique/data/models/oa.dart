@@ -1,5 +1,22 @@
 import 'package:sig_ensoa/core/roles.dart';
 
+/// « DUPONT », « DUPONT et MARTIN », « DUPONT, MARTIN et DIALLO ».
+///
+/// Les noms vides sont écartés : la base en recopie un par destinataire, et
+/// il reste vide quand le compte a disparu sans qu'aucun nom n'ait été gardé.
+/// Une virgule devant du vide se verrait.
+///
+/// Écrite ici, et non dans chaque tâche : la tâche d'activité et la tâche
+/// quotidienne en ont toutes deux besoin, et deux copies finissent par
+/// diverger sur la conjonction.
+String enumererNoms(Iterable<String> noms) {
+  final propres = noms.where((n) => n.trim().isNotEmpty).toList();
+  if (propres.isEmpty) return '';
+  if (propres.length == 1) return propres.first;
+  final debut = propres.sublist(0, propres.length - 1).join(', ');
+  return '$debut et ${propres.last}';
+}
+
 /// Service/acteur auquel l'Officier Adjoint peut confier une tâche sur une
 /// activité. Distinct de [RoleLogistique] : plusieurs rôles applicatifs peuvent, à
 /// terme, se rattacher au même acteur (ex. Santé aujourd'hui minimal).
@@ -100,34 +117,67 @@ extension PrioriteTacheLabel on PrioriteTache {
 
 /// Une tâche de la liste de quelqu'un, hors de toute activité : il se l'écrit,
 /// ou un administrateur la lui impute. Elle se coche, sans validation.
+///
+/// ELLE VA À PLUSIEURS depuis le 11/12/2026, et reste alors **une seule
+/// tâche** : le premier qui la coche la ferme pour tout le monde, et
+/// [termineePar] retient lequel. Même règle que la tâche d'activité, choisie
+/// par le commandement le 10/12/2026 et préférée à une ligne par personne.
 class TacheQuotidienne {
   final String id;
   final String description;
   final DateTime? echeance;
   final PrioriteTache priorite;
-  final String assigneA;
-  final String? creePar;
 
-  /// Les noms, recopiés par la base : un agent n'a pas accès à la fiche de
-  /// celui qui lui impute une tâche.
-  final String assigneNom;
+  /// Les destinataires, dans l'ordre où ils ont été choisis.
+  ///
+  /// Jamais vide : la base l'interdit (`tache_quotidienne_destinataire_
+  /// present`), et [assigneA] lit le premier sans précaution.
+  final List<String> assignes;
+
+  /// Leurs noms, recopiés par la base : un agent n'a pas accès à la fiche des
+  /// autres, mais il doit pouvoir lire leurs noms.
+  final List<String> assignesNoms;
+
+  final String? creePar;
   final String creeParNom;
   final DateTime? termineeLe;
+
+  /// Qui a coché. La base le constate ; l'application ne le déclare pas.
+  final String? termineePar;
+  final String termineeParNom;
 
   const TacheQuotidienne({
     required this.id,
     required this.description,
     this.echeance,
     this.priorite = PrioriteTache.normale,
-    required this.assigneA,
+    required this.assignes,
+    this.assignesNoms = const [],
     this.creePar,
-    this.assigneNom = '',
     this.creeParNom = '',
     this.termineeLe,
-  });
+    this.termineePar,
+    this.termineeParNom = '',
+  }) : assert(assignes.length > 0, 'une tâche a au moins un destinataire');
+
+  /// Le premier destinataire, celui que la base recopie dans `assigne_a`.
+  String get assigneA => assignes.first;
+
+  /// Son nom, pour tout ce qui n'en lit encore qu'un.
+  String get assigneNom => assignesNoms.isEmpty ? '' : assignesNoms.first;
+
+  /// Les noms prêts à lire : « DUPONT et MARTIN ».
+  String get nomsDesAssignes => enumererNoms(assignesNoms);
 
   bool get faite => termineeLe != null;
-  bool get imputee => creePar != assigneA;
+
+  /// Imposée par quelqu'un d'autre : un nom au moins n'est pas celui de
+  /// l'auteur. Une tâche qu'on s'écrit à soi-même ne l'est pas, même si on
+  /// se l'écrit à plusieurs.
+  bool get imputee => assignes.any((a) => a != creePar);
+
+  /// Cette tâche m'attend-elle ?
+  bool mAttend(String? moi) => moi != null && assignes.contains(moi);
 }
 
 class Activite {
@@ -247,14 +297,8 @@ class TacheActivite {
   /// `assigne_a`. Nul quand la tâche va à un service entier.
   String? get assigneA => assignes.isEmpty ? null : assignes.first;
 
-  /// Les noms des destinataires, prêts à lire : « DUPONT », « DUPONT et
-  /// MARTIN », « DUPONT, MARTIN et DIALLO ».
-  String get nomsDesAssignes {
-    final noms = assignesNoms.where((n) => n.trim().isNotEmpty).toList();
-    if (noms.isEmpty) return '';
-    if (noms.length == 1) return noms.first;
-    return '${noms.sublist(0, noms.length - 1).join(', ')} et ${noms.last}';
-  }
+  /// Les noms des destinataires, prêts à lire.
+  String get nomsDesAssignes => enumererNoms(assignesNoms);
 
   /// Cette tâche m'attend-elle ?
   bool mAttend(String? moi) => moi != null && assignes.contains(moi);

@@ -59,7 +59,6 @@ import 'package:sig_ensoa/core/erreurs.dart';
 import 'package:sig_ensoa/core/theme.dart' hide AlertLevel, AlertLevelColor;
 import '../../models/absence.dart';
 import '../../models/apprenant.dart';
-import '../../models/classe.dart';
 import '../../models/cours.dart';
 import '../../models/division.dart';
 import '../../models/permission.dart';
@@ -68,7 +67,6 @@ import '../../shared/widgets/ligne_cartes.dart';
 import '../apprenants/providers/absences_providers.dart';
 import '../apprenants/providers/permissions_providers.dart';
 import '../cours/providers/cours_providers.dart';
-import '../matieres/providers/matieres_providers.dart';
 import 'data/espace_eleve_repository.dart';
 import 'orientations.dart';
 import 'providers/espace_eleve_providers.dart';
@@ -99,25 +97,26 @@ class TableauDeBordVue extends ConsumerWidget {
       permissionsByApprenantProvider(apprenant.id),
     );
     final divisionsAsync = ref.watch(divisionsProvider);
-    final classesAsync = ref.watch(classesListProvider);
 
     // Les cours et les compositions font le fond du tableau : sans eux, il n'y
     // a rien à montrer. L'assiduité, elle, se contente d'arriver en retard —
     // les cartes se remplissent quand elle arrive, sans vider l'écran.
     //
-    // L'IDENTITÉ, ELLE, ENTRE PAR LA PORTE. Les divisions et les classes
-    // attendaient ici le 11/12/2026 : l'écran se dessinait sans elles, puis
-    // la pastille « FCB » SORTAIT quelques dixièmes plus tard et poussait
-    // tout ce qui suit. Ce n'est pas un détail d'affichage — un écran qui
-    // bouge sous le doigt fait rater la ligne qu'on visait. Elles sont deux
-    // listes de référence, courtes et presque toujours déjà en cache :
-    // les attendre ne coûte rien, et l'en-tête paraît entier du premier coup.
+    // L'IDENTITÉ, ELLE, ENTRE PAR LA PORTE. Les divisions attendent ici
+    // depuis le 11/12/2026 : l'écran se dessinait sans elles, puis une
+    // pastille SORTAIT quelques dixièmes plus tard et poussait tout ce qui
+    // suit. Ce n'est pas un détail d'affichage — un écran qui bouge sous le
+    // doigt fait rater la ligne qu'on visait. C'est une liste de référence,
+    // courte et presque toujours déjà en cache : l'attendre ne coûte rien,
+    // et l'en-tête paraît entier du premier coup.
+    //
+    // `classesListProvider` attendait ici aussi, pour la pastille de phase.
+    // La pastille est partie le même jour, et l'attente avec elle.
     //
     // Si vous ajoutez une pastille à l'en-tête, ajoutez son fournisseur ici.
     if (ressourcesAsync.isLoading ||
         compositionsAsync.isLoading ||
-        divisionsAsync.isLoading ||
-        classesAsync.isLoading) {
+        divisionsAsync.isLoading) {
       return const Center(child: CircularProgressIndicator());
     }
     final erreur = ressourcesAsync.error ?? compositionsAsync.error;
@@ -256,7 +255,12 @@ class TableauDeBordVue extends ConsumerWidget {
 /// devoirs remis, qui écrivait une part en pourcentage, et la phrase
 /// « N copie(s) remise(s) sur M … la correction revient à vos instructeurs ».
 ///
-/// Les deux disaient la même chose que « Mes statistiques » plus bas, en
+/// LA PASTILLE DE PHASE est partie le 11/12/2026 elle aussi — c'est la
+/// fameuse « FCB ». L'élève sait dans quelle phase il est ; la lui répéter
+/// en tête de chaque ouverture ne lui apprenait rien. Avec elle est parti le
+/// besoin de `classesListProvider` dans cet écran.
+///
+/// Les deux premiers disaient la même chose que « Mes statistiques » plus bas, en
 /// plus gros et plus tôt. Surtout, un pourcentage en tête d'écran se lit
 /// comme une note : c'est le premier chiffre que l'œil rencontre, sur fond
 /// sombre, à côté du nom de l'élève. Qu'il compte des copies et non des
@@ -270,11 +274,9 @@ class _Entete extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final divisions = ref.watch(divisionsProvider).value ?? const <Division>[];
-    final classes = ref.watch(classesListProvider).value ?? const <Classe>[];
     final division = divisions
         .where((d) => d.id == apprenant.divisionId)
         .firstOrNull;
-    final classe = classes.where((c) => c.id == apprenant.classeId).firstOrNull;
 
     return Container(
       padding: const EdgeInsets.all(18),
@@ -314,7 +316,6 @@ class _Entete extends ConsumerWidget {
             runSpacing: 6,
             children: [
               if (apprenant.grade != null) _Puce(apprenant.grade!),
-              if (classe != null) _Puce(classe.nom),
               if (division != null) _Puce(division.nom),
             ],
           ),
@@ -418,8 +419,18 @@ class _CourbesNiveau extends ConsumerWidget {
       ];
     }
 
-    final generale = courbeGenerale(courbes);
-    if (generale == null) {
+    // LA COURBE GÉNÉRALE A QUITTÉ L'ÉCRAN le 11/12/2026. Elle moyennait
+    // toutes les matières, donc elle ne bougeait presque jamais : sur
+    // quarante contrôles elle ne changeait de palier qu'une fois, au tout
+    // premier point. Une ligne plate posée au-dessus de cinq courbes
+    // vivantes se lit comme une panne, et elle occupait le premier écran.
+    //
+    // Son sens n'est pas perdu, il est dit en MOTS : c'est l'appoint du
+    // titre de section, que `resumeDeLevolution` tire encore de la courbe
+    // générale. Le serveur continue de la rendre — c'est ici, et nulle part
+    // ailleurs, qu'on l'écarte de l'affichage.
+    final matieres = courbesParMatiere(courbes);
+    if (matieres.isEmpty) {
       return const [
         _Mention(
           'Votre avancement paraîtra ici dès vos premières évaluations. Il '
@@ -429,11 +440,9 @@ class _CourbesNiveau extends ConsumerWidget {
       ];
     }
 
-    final matieres = courbesParMatiere(courbes);
     return [
-      _CarteCourbe(courbe: generale),
-      for (final courbe in matieres) ...[
-        const SizedBox(height: 12),
+      for (final (rang, courbe) in matieres.indexed) ...[
+        if (rang > 0) const SizedBox(height: 12),
         _CarteCourbe(courbe: courbe),
       ],
     ];
@@ -470,13 +479,7 @@ class _CarteCourbe extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(
-                  courbe.estGenerale
-                      ? Icons.insights_rounded
-                      : Icons.subject_rounded,
-                  size: 18,
-                  color: teinte,
-                ),
+                Icon(Icons.subject_rounded, size: 18, color: teinte),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -503,7 +506,7 @@ class _CarteCourbe extends StatelessWidget {
               )
             else
               SizedBox(
-                height: courbe.estGenerale ? 148 : 120,
+                height: 132,
                 child: _TraceNiveau(points: courbe.points, teinte: teinte),
               ),
             if (tendance != null) ...[
@@ -551,9 +554,10 @@ class _Pastille extends StatelessWidget {
   }
 }
 
-/// Le tracé lui-même.
+/// Le tracé lui-même : une échelle qui ne bouge pas, et une courbe qui
+/// coulisse sous elle.
 ///
-/// ⚠ TROIS RÈGLES QU'IL NE FAUT PAS DÉFAIRE :
+/// ⚠ QUATRE RÈGLES QU'IL NE FAUT PAS DÉFAIRE :
 ///
 ///  1. Les `FlSpot` prennent `point.hauteur`, qui ne vaut que 1, 2 ou 3.
 ///     **Ne les faites jamais porter la moyenne elle-même**, ni rien qui en
@@ -563,115 +567,213 @@ class _Pastille extends StatelessWidget {
 ///     extrémités — mais `preventCurveOverShooting` doit rester à `true` :
 ///     sans lui, une Bézier dépasse les bornes et dessine une quatrième
 ///     hauteur qui n'existe nulle part.
-///  2. L'axe vertical est **étiqueté en mots**, jamais en chiffres. « 2 » se
-///     prend pour une note ; « Moyen » ne se prend pour rien d'autre.
+///  2. L'échelle verticale est **étiquetée en mots**, jamais en chiffres.
+///     « 2 » se prend pour une note ; « Moyen » ne se prend pour rien
+///     d'autre. Et depuis le 11/12/2026 elle est tenue **hors du
+///     défilement**, dans `_EchelleNiveau` : fl_chart sait écrire ses propres
+///     étiquettes de gauche, mais elles vivent DANS le graphe — au premier
+///     glissement elles partiraient avec lui et l'élève perdrait la clé de
+///     lecture au moment même où il en a besoin.
 ///  3. L'axe horizontal porte le RANG du contrôle, pas sa date. Deux
 ///     contrôles du même jour occupent deux abscisses ; à l'échelle des
 ///     jours la courbe se replierait sur elle-même.
+///  4. `_pointsVisibles` fixe la fenêtre à NEUF contrôles. Au-delà, le graphe
+///     s'étend et coulisse — **il ne se comprime pas**. Quarante points
+///     écrasés dans la largeur d'un téléphone ne font plus une courbe, ils
+///     font une frange : les marches se touchent et le sens disparaît.
 class _TraceNiveau extends StatelessWidget {
   const _TraceNiveau({required this.points, required this.teinte});
 
   final List<PointNiveau> points;
   final Color teinte;
 
+  /// Combien de contrôles tiennent à l'écran d'un seul coup.
+  static const _pointsVisibles = 9;
+
+  /// Les bornes verticales. `_EchelleNiveau` s'en sert aussi : les trois mots
+  /// doivent tomber en face des trois lignes de la grille, et ils n'y
+  /// tombent que s'ils sont calculés avec les mêmes nombres.
+  static const _minY = 0.55;
+  static const _maxY = 3.45;
   static const _etiquettes = {1: 'Faible', 2: 'Moyen', 3: 'Haut'};
+
+  /// Ce que l'échelle prend à gauche, et ce que les rangs prennent en bas.
+  /// `_hauteurAbscisses` doit valoir le `reservedSize` des abscisses : c'est
+  /// la bande où le graphe ne dessine pas, et où l'échelle ne doit donc pas
+  /// descendre.
+  static const _largeurEchelle = 54.0;
+  static const _hauteurAbscisses = 22.0;
 
   @override
   Widget build(BuildContext context) {
-    return LineChart(
-      LineChartData(
-        minY: 0.55,
-        maxY: 3.45,
-        minX: points.first.rang.toDouble(),
-        maxX: points.last.rang.toDouble(),
-        gridData: FlGridData(
-          show: true,
-          drawVerticalLine: false,
-          horizontalInterval: 1,
-          getDrawingHorizontalLine: (valeur) => FlLine(
-            color: AppColors.inkMuted.withValues(alpha: 0.14),
-            strokeWidth: 1,
+    return Row(
+      children: [
+        const SizedBox(width: _largeurEchelle, child: _EchelleNiveau()),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, contraintes) {
+              final graphe = _graphe(contraintes.maxWidth);
+              if (points.length <= _pointsVisibles) return graphe;
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                // La vue s'ouvre sur les DERNIERS contrôles. L'élève veut
+                // savoir où il en est, pas où il en était il y a deux mois ;
+                // il fait coulisser vers la droite pour remonter le temps.
+                reverse: true,
+                child: graphe,
+              );
+            },
           ),
         ),
-        titlesData: FlTitlesData(
-          topTitles: const AxisTitles(),
-          rightTitles: const AxisTitles(),
-          leftTitles: AxisTitles(
-            sideTitles: SideTitles(
-              showTitles: true,
-              interval: 1,
-              reservedSize: 52,
-              getTitlesWidget: (valeur, meta) {
-                final mot = _etiquettes[valeur.round()];
-                if (mot == null || valeur != valeur.roundToDouble()) {
-                  return const SizedBox.shrink();
-                }
-                return Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: Text(
-                    mot,
-                    textAlign: TextAlign.right,
-                    style: TextStyle(fontSize: 10, color: AppColors.inkMuted),
-                  ),
-                );
-              },
+      ],
+    );
+  }
+
+  Widget _graphe(double largeurVisible) {
+    // Neuf points occupent HUIT intervalles : c'est ce rapport-là, et pas
+    // le rapport des effectifs, qui fait tenir exactement neuf contrôles
+    // dans la largeur disponible.
+    final largeur = points.length <= _pointsVisibles
+        ? largeurVisible
+        : largeurVisible * (points.length - 1) / (_pointsVisibles - 1);
+
+    return SizedBox(
+      width: largeur,
+      child: LineChart(
+        LineChartData(
+          minY: _minY,
+          maxY: _maxY,
+          minX: points.first.rang.toDouble(),
+          maxX: points.last.rang.toDouble(),
+          gridData: FlGridData(
+            show: true,
+            drawVerticalLine: false,
+            horizontalInterval: 1,
+            getDrawingHorizontalLine: (valeur) => FlLine(
+              color: AppColors.inkMuted.withValues(alpha: 0.14),
+              strokeWidth: 1,
             ),
           ),
-          bottomTitles: AxisTitles(
-            sideTitles: SideTitles(
-              showTitles: true,
-              interval: 1,
-              reservedSize: 22,
-              getTitlesWidget: (valeur, meta) {
-                if (valeur != valeur.roundToDouble()) {
-                  return const SizedBox.shrink();
-                }
-                return Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(
-                    '${valeur.round()}',
-                    style: TextStyle(fontSize: 10, color: AppColors.inkMuted),
-                  ),
-                );
-              },
-            ),
-          ),
-        ),
-        borderData: FlBorderData(show: false),
-        // Pas d'infobulle : elle n'aurait qu'un palier à répéter, et une
-        // infobulle sur un tableau de bord d'élève invite à chercher le
-        // chiffre qu'elle ne porte pas.
-        lineTouchData: const LineTouchData(enabled: false),
-        lineBarsData: [
-          LineChartBarData(
-            spots: [
-              for (final point in points)
-                FlSpot(point.rang.toDouble(), point.hauteur.toDouble()),
-            ],
-            isStepLineChart: false,
-            isCurved: true,
-            curveSmoothness: 0.22,
-            preventCurveOverShooting: true,
-            barWidth: 2.5,
-            color: teinte,
-            dotData: FlDotData(
-              // Au-delà d'une douzaine de contrôles les pastilles se touchent
-              // et brouillent le trait ; la courbe se lit mieux sans elles.
-              show: points.length <= 12,
-              getDotPainter: (spot, part, barre, index) => FlDotCirclePainter(
-                radius: 3.5,
-                color: teinte,
-                strokeWidth: 0,
-                strokeColor: teinte,
+          titlesData: FlTitlesData(
+            topTitles: const AxisTitles(),
+            rightTitles: const AxisTitles(),
+            // Les mots de l'échelle sont dessinés dehors, par
+            // `_EchelleNiveau`, pour qu'ils ne coulissent pas.
+            leftTitles: const AxisTitles(),
+            bottomTitles: AxisTitles(
+              sideTitles: SideTitles(
+                showTitles: true,
+                interval: 1,
+                reservedSize: _hauteurAbscisses,
+                getTitlesWidget: (valeur, meta) {
+                  if (valeur != valeur.roundToDouble()) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      '${valeur.round()}',
+                      style: TextStyle(fontSize: 10, color: AppColors.inkMuted),
+                    ),
+                  );
+                },
               ),
             ),
-            belowBarData: BarAreaData(
-              show: true,
-              color: teinte.withValues(alpha: 0.10),
-            ),
           ),
-        ],
+          borderData: FlBorderData(show: false),
+          // Pas d'infobulle : elle n'aurait qu'un palier à répéter, et une
+          // infobulle sur un tableau de bord d'élève invite à chercher le
+          // chiffre qu'elle ne porte pas.
+          lineTouchData: const LineTouchData(enabled: false),
+          lineBarsData: [
+            LineChartBarData(
+              spots: [
+                for (final point in points)
+                  FlSpot(point.rang.toDouble(), point.hauteur.toDouble()),
+              ],
+              isStepLineChart: false,
+              isCurved: true,
+              curveSmoothness: 0.22,
+              preventCurveOverShooting: true,
+              barWidth: 2.5,
+              color: teinte,
+              // Les pastilles étaient masquées au-delà de douze contrôles,
+              // parce qu'elles se touchaient. La fenêtre de neuf points a
+              // réglé la cause : l'écartement ne dépend plus du nombre de
+              // contrôles, donc elles peuvent revenir toutes.
+              dotData: FlDotData(
+                show: true,
+                getDotPainter: (spot, part, barre, index) => FlDotCirclePainter(
+                  radius: 3.5,
+                  color: teinte,
+                  strokeWidth: 0,
+                  strokeColor: teinte,
+                ),
+              ),
+              belowBarData: BarAreaData(
+                show: true,
+                color: teinte.withValues(alpha: 0.10),
+              ),
+            ),
+          ],
+        ),
       ),
+    );
+  }
+}
+
+/// L'échelle verticale, à côté du graphe et non dedans.
+///
+/// Trois mots, posés en face des trois lignes de la grille. Les hauteurs sont
+/// calculées avec les bornes de `_TraceNiveau` : une valeur `v` tombe à la
+/// fraction `(maxY - v) / (maxY - minY)` de la zone de tracé. Si vous touchez
+/// `_minY` ou `_maxY`, ceci suit tout seul — mais si vous ajoutez des
+/// étiquettes d'axe au graphe, l'échelle se décalera : c'est la place qu'elles
+/// prendraient qui compte.
+class _EchelleNiveau extends StatelessWidget {
+  const _EchelleNiveau();
+
+  /// La moitié d'une ligne de 10 pixels, pour centrer le mot sur sa ligne.
+  static const _demiLigne = 7.0;
+
+  @override
+  Widget build(BuildContext context) {
+    const amplitude = _TraceNiveau._maxY - _TraceNiveau._minY;
+
+    return Column(
+      children: [
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, contraintes) {
+              final hauteur = contraintes.maxHeight;
+              return Stack(
+                children: [
+                  for (final etiquette in _TraceNiveau._etiquettes.entries)
+                    Positioned(
+                      right: 6,
+                      top:
+                          hauteur *
+                              (_TraceNiveau._maxY - etiquette.key) /
+                              amplitude -
+                          _demiLigne,
+                      child: Text(
+                        etiquette.value,
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: AppColors.inkMuted,
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+        // La bande que le graphe réserve aux rangs. Sans elle, l'échelle
+        // s'étirerait plus bas que la zone de tracé et les trois mots
+        // glisseraient sous leurs lignes.
+        const SizedBox(height: _TraceNiveau._hauteurAbscisses),
+      ],
     );
   }
 }
