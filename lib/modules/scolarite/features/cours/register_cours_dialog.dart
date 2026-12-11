@@ -15,13 +15,20 @@ import 'data/cours_repository.dart';
 import 'providers/cours_providers.dart';
 
 final _dateFmt = DateFormat('dd/MM/yyyy');
+final _heureFmt = DateFormat("HH'h'mm");
 
 /// Saisie d'un cours, d'un exercice d'application ou d'un devoir.
 ///
-/// La nature commande le reste du formulaire : un cours a une date de
-/// séance, un devoir une échéance, et l'un comme l'autre peuvent porter un
-/// document. Un exercice ou un devoir se rattache au cours qu'il applique —
-/// facultatif, mais c'est ce lien qui fait la progression pédagogique.
+/// La nature commande le reste du formulaire :
+///
+///  - un **cours** a une date de séance et peut porter un document ;
+///  - un **exercice d'application** se rattache au cours qu'il applique —
+///    facultatif, mais c'est ce lien qui fait la progression pédagogique —
+///    et peut lui aussi porter un document ;
+///  - un **devoir** n'a ni l'un ni l'autre. Son sujet, c'est son QCM, qui se
+///    compose à part ; un document joint et un cours parent n'y servaient
+///    qu'à encombrer la saisie de deux champs que personne ne remplissait.
+///    Il garde l'échéance et le temps imparti, qui sont sa matière propre.
 Future<void> showRegisterCoursDialog(
   BuildContext context, {
   required Classe classe,
@@ -80,6 +87,25 @@ class _RegisterCoursDialogState extends ConsumerState<_RegisterCoursDialog> {
   String? _error;
 
   bool get _edition => widget.cours != null;
+
+  /// Ce qu'un devoir d'avant la règle va perdre en s'enregistrant.
+  ///
+  /// Les deux champs ne paraissent plus pour un devoir, mais l'ancien les a
+  /// peut-être en base. On ne les retire pas en silence : la phrase le dit,
+  /// et celui qui la lit peut encore annuler.
+  String? get _perteALEnregistrement {
+    if (_type != TypeRessource.devoir) return null;
+    final cours = widget.cours;
+    if (cours == null || cours.type != TypeRessource.devoir) return null;
+    final perdus = [
+      if ((cours.fichierNom ?? '').isNotEmpty)
+        'le document joint « ${cours.fichierNom} »',
+      if (cours.coursId != null) 'son rattachement à un cours',
+    ];
+    if (perdus.isEmpty) return null;
+    return 'Un devoir ne porte plus ni document ni cours parent : son sujet, '
+        "c'est son QCM. L'enregistrement retirera ${perdus.join(' et ')}.";
+  }
 
   @override
   void initState() {
@@ -141,6 +167,51 @@ class _RegisterCoursDialogState extends ConsumerState<_RegisterCoursDialog> {
     });
   }
 
+  /// L'heure d'une des deux dates. Le champ reste inerte tant qu'aucune date
+  /// n'est posée : une heure sans jour ne veut rien dire.
+  ///
+  /// La retirer remet la date à MINUIT, ce qui est la façon de dire « sans
+  /// heure » — voir `porteUneHeure` dans `models/cours.dart`. Le devoir
+  /// reprend alors la journée entière.
+  Future<void> _choisirHeure({required bool seance}) async {
+    final base = seance ? _dateSeance : _dateRemise;
+    if (base == null) return;
+    final heure = await showTimePicker(
+      context: context,
+      initialTime: porteUneHeure(base)
+          ? TimeOfDay.fromDateTime(base)
+          : const TimeOfDay(hour: 8, minute: 0),
+    );
+    if (heure == null) return;
+    final pose = DateTime(
+      base.year,
+      base.month,
+      base.day,
+      heure.hour,
+      heure.minute,
+    );
+    setState(() {
+      if (seance) {
+        _dateSeance = pose;
+      } else {
+        _dateRemise = pose;
+      }
+    });
+  }
+
+  void _effacerHeure({required bool seance}) {
+    final base = seance ? _dateSeance : _dateRemise;
+    if (base == null) return;
+    final sansHeure = DateTime(base.year, base.month, base.day);
+    setState(() {
+      if (seance) {
+        _dateSeance = sansHeure;
+      } else {
+        _dateRemise = sansHeure;
+      }
+    });
+  }
+
   Future<void> _submit() async {
     final titre = _titreController.text.trim();
     if (titre.isEmpty) {
@@ -169,22 +240,27 @@ class _RegisterCoursDialogState extends ConsumerState<_RegisterCoursDialog> {
     });
     final messenger = ScaffoldMessenger.of(context);
     final repository = ref.read(coursRepositoryProvider);
+    // Un devoir ne porte ni document ni cours parent : son sujet, c'est son
+    // QCM. On le refait ici et pas seulement à l'écran — un champ caché
+    // garde sa valeur, et un devoir d'avant cette règle la traînerait sans
+    // que personne puisse la voir ni la retirer.
+    final estDevoir = _type == TypeRessource.devoir;
     final draft = CoursDraft(
       divisionId: widget.classe.divisionId,
       classeId: widget.classe.id,
       type: _type,
       titre: titre,
       matiereId: _matiereId,
-      coursId: _coursParentId,
+      coursId: estDevoir ? null : _coursParentId,
       description: _descriptionController.text.trim().isEmpty
           ? null
           : _descriptionController.text.trim(),
       dateSeance: _dateSeance,
-      dateRemise: _type == TypeRessource.devoir ? _dateRemise : null,
+      dateRemise: estDevoir ? _dateRemise : null,
       dureeMinutes: duree,
-      fichier: _fichier,
-      fichierNom: _fichierNom,
-      supprimerFichier: _supprimerFichier,
+      fichier: estDevoir ? null : _fichier,
+      fichierNom: estDevoir ? null : _fichierNom,
+      supprimerFichier: estDevoir ? true : _supprimerFichier,
     );
     try {
       final cours = widget.cours;
@@ -283,8 +359,18 @@ class _RegisterCoursDialogState extends ConsumerState<_RegisterCoursDialog> {
                     selected: {_type},
                     onSelectionChanged: (selection) => setState(() {
                       _type = selection.first;
-                      if (_type == TypeRessource.cours) _coursParentId = null;
+                      // Ce que la nouvelle nature n'admet plus s'efface :
+                      // un champ caché qui garde sa valeur enregistre dans
+                      // le dos de celui qui saisit.
+                      if (_type != TypeRessource.exercice) {
+                        _coursParentId = null;
+                      }
                       if (_type != TypeRessource.devoir) _dateRemise = null;
+                      if (_type == TypeRessource.devoir) {
+                        _fichier = null;
+                        _fichierNom = null;
+                        _supprimerFichier = true;
+                      }
                     }),
                   ),
                   const SizedBox(height: 6),
@@ -327,7 +413,7 @@ class _RegisterCoursDialogState extends ConsumerState<_RegisterCoursDialog> {
                     ],
                     onChanged: (value) => setState(() => _matiereId = value),
                   ),
-                  if (_type != TypeRessource.cours) ...[
+                  if (_type == TypeRessource.exercice) ...[
                     const SizedBox(height: 16),
                     DropdownButtonFormField<String>(
                       initialValue: _coursParentId,
@@ -355,23 +441,43 @@ class _RegisterCoursDialogState extends ConsumerState<_RegisterCoursDialog> {
                     ),
                   ],
                   const SizedBox(height: 16),
+                  // UNE LIGNE PAR BORNE, date puis heure. Les cinq champs
+                  // d'un devoir sur une seule ligne tiendraient dans la
+                  // largeur, mais chaque libellé y serait tronqué — et un
+                  // libellé tronqué sur une date, c'est une date posée au
+                  // mauvais endroit.
                   Row(
                     children: [
                       Expanded(
+                        flex: 3,
                         child: _ChampDate(
                           label: _type == TypeRessource.cours
                               ? 'Date de la séance'
-                              : 'Date de remise aux apprenants',
+                              : 'Remise aux apprenants (début)',
                           value: _dateSeance,
                           onChoisir: () => _choisirDate(seance: true),
                           onEffacer: () => setState(() => _dateSeance = null),
                         ),
                       ),
-                      if (_type == TypeRessource.devoir) ...[
-                        const SizedBox(width: 12),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        flex: 2,
+                        child: _ChampHeure(
+                          value: _dateSeance,
+                          onChoisir: () => _choisirHeure(seance: true),
+                          onEffacer: () => _effacerHeure(seance: true),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_type == TypeRessource.devoir) ...[
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
                         Expanded(
+                          flex: 3,
                           child: _ChampDate(
-                            label: 'Échéance',
+                            label: 'Échéance (fin)',
                             value: _dateRemise,
                             onChoisir: () => _choisirDate(seance: false),
                             onEffacer: () => setState(() => _dateRemise = null),
@@ -379,19 +485,32 @@ class _RegisterCoursDialogState extends ConsumerState<_RegisterCoursDialog> {
                         ),
                         const SizedBox(width: 12),
                         Expanded(
-                          child: TextField(
-                            controller: _dureeController,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: 'Temps imparti (minutes)',
-                              hintText: 'Sans limite si vide',
-                            ),
+                          flex: 2,
+                          child: _ChampHeure(
+                            value: _dateRemise,
+                            onChoisir: () => _choisirHeure(seance: false),
+                            onEffacer: () => _effacerHeure(seance: false),
                           ),
                         ),
                       ],
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _dureeController,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Temps imparti (minutes)',
+                        hintText: 'Sans limite si vide',
+                      ),
+                    ),
+                  ],
                   if (_type == TypeRessource.devoir) ...[
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Sans heure, la borne vaut toute la journée : un devoir '
+                      'à rendre « le 12/12 » reste à l\'heure jusqu\'au soir.',
+                      style: TextStyle(fontSize: 11.5, height: 1.35),
+                    ),
                     const SizedBox(height: 6),
                     const Text(
                       'Le compte à rebours démarre quand l\'apprenant ouvre '
@@ -409,17 +528,23 @@ class _RegisterCoursDialogState extends ConsumerState<_RegisterCoursDialog> {
                     ),
                     maxLines: 3,
                   ),
-                  const SizedBox(height: 20),
-                  _ChampDocument(
-                    nom: _supprimerFichier ? null : _fichierNom,
-                    modifie: _fichier != null,
-                    onChoisir: _choisirFichier,
-                    onRetirer: () => setState(() {
-                      _fichier = null;
-                      _fichierNom = null;
-                      _supprimerFichier = true;
-                    }),
-                  ),
+                  if (_type != TypeRessource.devoir) ...[
+                    const SizedBox(height: 20),
+                    _ChampDocument(
+                      nom: _supprimerFichier ? null : _fichierNom,
+                      modifie: _fichier != null,
+                      onChoisir: _choisirFichier,
+                      onRetirer: () => setState(() {
+                        _fichier = null;
+                        _fichierNom = null;
+                        _supprimerFichier = true;
+                      }),
+                    ),
+                  ],
+                  if (_perteALEnregistrement case final perte?) ...[
+                    const SizedBox(height: 16),
+                    _Avertissement(texte: perte),
+                  ],
                   if (_error != null) ...[
                     const SizedBox(height: 12),
                     Text(
@@ -501,6 +626,46 @@ class _ChampDate extends StatelessWidget {
   }
 }
 
+/// L'heure d'une date, à côté d'elle.
+///
+/// Vide tant qu'il n'y a pas d'heure, et grisé tant qu'il n'y a pas de date :
+/// une heure sans jour ne veut rien dire. Ce que l'absence d'heure SIGNIFIE
+/// est écrit sous les deux lignes, pas ici — un champ vide n'explique rien.
+class _ChampHeure extends StatelessWidget {
+  const _ChampHeure({
+    required this.value,
+    required this.onChoisir,
+    required this.onEffacer,
+  });
+
+  final DateTime? value;
+  final VoidCallback onChoisir;
+  final VoidCallback onEffacer;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = value != null;
+    final heure = porteUneHeure(value);
+    return InkWell(
+      onTap: active ? onChoisir : null,
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: 'Heure',
+          enabled: active,
+          suffixIcon: heure
+              ? IconButton(
+                  icon: const Icon(Icons.clear, size: 18),
+                  tooltip: "Retirer l'heure",
+                  onPressed: onEffacer,
+                )
+              : const Icon(Icons.schedule_outlined, size: 18),
+        ),
+        child: Text(heure ? _heureFmt.format(value!) : '—'),
+      ),
+    );
+  }
+}
+
 /// Document joint — n'importe quel format : le support d'un cours peut être
 /// un PDF, un traitement de texte, une présentation ou un scan.
 class _ChampDocument extends StatelessWidget {
@@ -559,6 +724,41 @@ class _ChampDocument extends StatelessWidget {
             onPressed: onChoisir,
             icon: const Icon(Icons.upload_file, size: 18),
             label: Text(nom == null ? 'Joindre' : 'Remplacer'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Une phrase encadrée, pour ce que l'enregistrement va retirer.
+///
+/// Ni une erreur — rien n'est fautif — ni une note de bas de page : c'est un
+/// effet du geste qu'on s'apprête à faire, et il doit se lire avant.
+class _Avertissement extends StatelessWidget {
+  const _Avertissement({required this.texte});
+
+  final String texte;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.blueMist,
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.info_outline, size: 18, color: AppColors.inkMuted),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              texte,
+              style: const TextStyle(fontSize: 12, color: AppColors.inkMuted),
+            ),
           ),
         ],
       ),

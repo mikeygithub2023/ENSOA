@@ -1,3 +1,4 @@
+import 'package:sig_ensoa/core/erreurs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,15 +6,17 @@ import '../../core/postes.dart';
 import '../../core/roles.dart';
 import '../../core/theme.dart';
 import '../../models/profil.dart';
-import '../../modules/logistique/features/admin/assistant_ia.dart';
 import '../../modules/scolarite/features/admin/espaces_eleves_screen.dart';
+import '../../modules/scolarite/models/division.dart';
 import '../auth/providers/auth_providers.dart';
 import 'services_screen.dart';
 import 'modifier_compte_dialog.dart';
 import 'nouveau_compte_dialog.dart';
 import 'providers/comptes_providers.dart';
+import 'providers/profils_personnalises_providers.dart';
+import 'regroupement_comptes.dart';
 
-enum _Rubrique { comptes, services, espacesEleves, assistant }
+enum _Rubrique { comptes, services, espacesEleves }
 
 /// L'administration : les comptes du personnel, et les espaces des élèves.
 ///
@@ -37,17 +40,13 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
     // Ouvrir l'espace d'un élève est un acte de la scolarité : un chef de
     // service du soutien technique n'a pas à y toucher.
     final espaces = moi != null && moi.peut(Permission.administrerScolarite);
-    // L'assistant interroge les données du domaine que l'on commande : il est
-    // ouvert à l'administrateur comme au chef du Soutien Technique, et la
-    // fonction serveur borne ce que chacun peut lui faire lire.
-    final assistant =
-        moi != null &&
-        (moi.peut(Permission.administrerScolarite) ||
-            moi.peut(Permission.administrerPlateforme));
-
+    // L'assistant n'est plus un onglet d'ici : il a sa propre entrée dans le
+    // menu (« Assistant IA »), avec les deux mêmes permissions qu'il portait
+    // sur cet onglet. On venait ici pour ouvrir un compte, pas pour
+    // interroger l'école — il n'y était vu de personne.
     final services = moi != null && moi.peut(Permission.administrerPlateforme);
 
-    if (!espaces && !assistant && !services) return const _Comptes();
+    if (!espaces && !services) return const _Comptes();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -73,12 +72,6 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
                 label: Text('Espaces élèves'),
                 icon: Icon(Icons.groups_rounded, size: 18),
               ),
-            if (assistant)
-              const ButtonSegment(
-                value: _Rubrique.assistant,
-                label: Text('Assistant'),
-                icon: Icon(Icons.auto_awesome_rounded, size: 18),
-              ),
           ],
           selected: {_rubrique},
           showSelectedIcon: false,
@@ -91,7 +84,6 @@ class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
             _Rubrique.comptes => const _Comptes(),
             _Rubrique.services => const ServicesScreen(),
             _Rubrique.espacesEleves => const EspacesElevesScreen(),
-            _Rubrique.assistant => const AssistantIa(),
           },
         ),
       ],
@@ -123,21 +115,30 @@ class _ComptesState extends ConsumerState<_Comptes> {
   Widget build(BuildContext context) {
     final comptes = ref.watch(comptesProvider);
     final moi = ref.watch(profilCourantProvider).value;
+    // Elles disent lequel des deux postes qui partagent le rôle
+    // `chef_division` chaque compte occupe.
+    final divisions = ref.watch(divisionsProvider).value;
     final monPoste = moi == null
         ? null
         : posteDepuisRoles(moi.roleScolarite, moi.roleLogistique);
     final sousMonAutorite = postesCreables[monPoste] ?? const <Poste>{};
+    final services = <String, String>{
+      for (final p in ref.watch(profilsPersonnalisesProvider).value ?? const [])
+        p.id: p.libelle,
+    };
 
     return comptes.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(
         child: Text(
-          'Comptes illisibles : $e',
+          'Comptes illisibles : ${messageErreur(e)}',
           style: const TextStyle(color: AppColors.danger),
         ),
       ),
       data: (liste) {
-        final filtres = liste.where(_correspond).toList();
+        final filtres = liste
+            .where((c) => _correspond(c, divisions))
+            .toList();
 
         return ListView(
           children: [
@@ -193,14 +194,22 @@ class _ComptesState extends ConsumerState<_Comptes> {
                   ),
                 ),
               ),
-            for (final compte in filtres) ...[
-              _Carte(
-                compte: compte,
-                cestMoi: compte.id == moi?.id,
-                sousMonAutorite: sousMonAutorite.contains(
-                  posteDepuisRoles(compte.roleScolarite, compte.roleLogistique),
+            for (final (cellule, membres) in regrouperComptes(
+              filtres,
+              services,
+              divisions: divisions,
+            )) ...[
+              _EnteteCellule(titre: cellule, nombre: membres.length),
+              for (final compte in membres) ...[
+                _Carte(
+                  compte: compte,
+                  cestMoi: compte.id == moi?.id,
+                  sousMonAutorite: sousMonAutorite.contains(
+                    posteDuCompte(compte, divisions),
+                  ),
                 ),
-              ),
+                const SizedBox(height: 12),
+              ],
               const SizedBox(height: 12),
             ],
           ],
@@ -209,9 +218,9 @@ class _ComptesState extends ConsumerState<_Comptes> {
     );
   }
 
-  bool _correspond(Profil compte) {
+  bool _correspond(Profil compte, List<Division>? divisions) {
     if (_recherche.trim().isEmpty) return true;
-    final poste = posteDepuisRoles(compte.roleScolarite, compte.roleLogistique);
+    final poste = posteDuCompte(compte, divisions);
     final champs = [
       compte.nomComplet,
       compte.matricule ?? '',
@@ -219,6 +228,51 @@ class _ComptesState extends ConsumerState<_Comptes> {
       compte.appellation(poste?.libelle),
     ].join(' ').toLowerCase();
     return champs.contains(_recherche.trim().toLowerCase());
+  }
+}
+
+/// Le titre d'une cellule, au-dessus de ses comptes.
+class _EnteteCellule extends StatelessWidget {
+  const _EnteteCellule({required this.titre, required this.nombre});
+
+  final String titre;
+  final int nombre;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 4, top: 4, bottom: 10),
+      child: Row(
+        children: [
+          Text(
+            titre,
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+              color: AppColors.navy,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: AppColors.navy.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              '$nombre',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: AppColors.navy,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          const Expanded(child: Divider(color: AppColors.border, height: 1)),
+        ],
+      ),
+    );
   }
 }
 
@@ -468,7 +522,7 @@ class _CarteState extends ConsumerState<_Carte> {
     } catch (e) {
       messager.showSnackBar(
         SnackBar(
-          content: Text('$e'.replaceFirst('Exception: ', '')),
+          content: Text(messageErreur(e)),
           backgroundColor: AppColors.danger,
         ),
       );

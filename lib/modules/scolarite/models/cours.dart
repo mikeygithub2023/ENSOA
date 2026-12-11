@@ -1,3 +1,15 @@
+/// MINUIT VEUT DIRE « SANS HEURE » : la date vaut alors toute la journée.
+///
+/// ⚠ C'est une CONVENTION, pas une déduction. Un devoir réellement dû à
+/// minuit pile ne peut donc pas se dire — et c'est sans conséquence : « le 10
+/// à 00 h 00 » se lirait de toute façon « le 9 au soir ». En échange, les
+/// milliers de dates déjà saisies sans heure gardent leur sens exact.
+///
+/// Les tâches quotidiennes suivent déjà la même règle (`taches_vue.dart`) et
+/// la base la reprend dans le texte de ses notifications.
+bool porteUneHeure(DateTime? quand) =>
+    quand != null && (quand.hour != 0 || quand.minute != 0);
+
 /// Nature d'un document pédagogique. Un exercice d'application et un devoir
 /// se décrivent comme un cours — seul leur rôle diffère, d'où une simple
 /// nature plutôt que trois tables.
@@ -117,14 +129,32 @@ class Cours {
 
   /// Un devoir dont l'échéance est passée — le distinguer évite de le
   /// présenter comme encore à rendre.
-  bool get echeanceDepassee {
+  /// La séance — pour un devoir, la remise aux apprenants — porte-t-elle
+  /// une heure ?
+  bool get seanceAUneHeure => porteUneHeure(dateSeance);
+
+  /// L'échéance porte-t-elle une heure ?
+  bool get echeanceAUneHeure => porteUneHeure(dateRemise);
+
+  /// L'INSTANT À PARTIR DUQUEL LE DEVOIR EST EN RETARD.
+  ///
+  /// Avec une heure, c'est elle. **Sans heure, l'élève a la journée
+  /// entière** : la limite est le lendemain à zéro heure. Prendre la date
+  /// elle-même mettrait en retard, dès la première minute du jour
+  /// d'échéance, tout devoir à rendre « le 10/12 ».
+  ///
+  /// Tout ce qui juge le retard passe par ici : le modèle, les orientations
+  /// de l'élève, l'affichage. Une seconde copie de ce calcul finirait par
+  /// diverger d'une journée.
+  DateTime? get finDeLecheance {
     final remise = dateRemise;
-    if (remise == null) return false;
-    final aujourdhui = DateTime.now();
-    return remise.isBefore(
-      DateTime(aujourdhui.year, aujourdhui.month, aujourdhui.day),
-    );
+    if (remise == null) return null;
+    if (porteUneHeure(remise)) return remise;
+    return DateTime(remise.year, remise.month, remise.day + 1);
   }
+
+  bool get echeanceDepassee =>
+      finDeLecheance?.isBefore(DateTime.now()) ?? false;
 
   factory Cours.fromJson(Map<String, dynamic> json) {
     return Cours(
@@ -137,12 +167,17 @@ class Cours {
       matiereId: json['matiere_id'] as String?,
       coursId: json['cours_id'] as String?,
       description: json['description'] as String?,
+      // ⚠ `.toLocal()` N'EST PAS DE LA COQUETTERIE. Depuis que les colonnes
+      // sont des `timestamptz`, Postgres rend « 2026-12-10T14:00:00+00:00 »
+      // et `DateTime.parse` en fait une date UTC. Sans conversion, `.hour`
+      // serait lu dans le mauvais fuseau — et comme minuit veut dire « sans
+      // heure », une date pourrait perdre ou gagner son heure en route.
       dateSeance: json['date_seance'] == null
           ? null
-          : DateTime.parse(json['date_seance'] as String),
+          : DateTime.parse(json['date_seance'] as String).toLocal(),
       dateRemise: json['date_remise'] == null
           ? null
-          : DateTime.parse(json['date_remise'] as String),
+          : DateTime.parse(json['date_remise'] as String).toLocal(),
       dureeMinutes: json['duree_minutes'] as int?,
       fichierPath: json['fichier_path'] as String?,
       fichierNom: json['fichier_nom'] as String?,

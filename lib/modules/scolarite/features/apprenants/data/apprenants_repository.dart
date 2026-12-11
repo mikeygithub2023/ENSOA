@@ -1,3 +1,4 @@
+import 'package:sig_ensoa/core/erreurs.dart';
 import 'dart:typed_data';
 
 import 'package:intl/intl.dart';
@@ -16,6 +17,7 @@ class ApprenantDraft {
     required this.divisionId,
     required this.classeId,
     required this.type,
+    this.sectionId,
     required this.nom,
     required this.prenom,
     this.matricule,
@@ -40,6 +42,25 @@ class ApprenantDraft {
     this.groupeSanguin,
     this.qualification,
     this.permisConduire,
+    this.categorie,
+    this.codeGrade,
+    this.numeroMecano,
+    this.dateDebutService,
+    this.dateNomination,
+    this.dateRetraite,
+    this.positionStatutaire,
+    this.serviceAffectation,
+    this.emploiTenu,
+    this.diplomeMilitaire,
+    this.diplomeMilitaireObtenuLe,
+    this.diplomeCivil,
+    this.domaine,
+    this.regieDorh,
+    this.regieSolde,
+    this.matriculeSolde,
+    this.unite,
+    this.nouvelAffecte = false,
+    this.observations,
     this.diplomes = const [],
     this.photoBytes,
     this.photoFileName,
@@ -47,8 +68,17 @@ class ApprenantDraft {
   });
 
   final String divisionId;
-  final String classeId;
+
+  /// La phase ou le stage où la fiche est ouverte. Nulle pour le personnel
+  /// de la Division de Commandement et Logistique, qui n'est pas en
+  /// formation — la base refuse d'ailleurs de lui en donner une.
+  final String? classeId;
+
   final String type;
+
+  /// La section de sa promotion, quand la répartition est faite. Sans objet
+  /// pour un stagiaire et pour le personnel.
+  final String? sectionId;
   final String nom;
   final String prenom;
   final String? matricule;
@@ -80,6 +110,36 @@ class ApprenantDraft {
   final String? groupeSanguin;
   final String? qualification;
   final String? permisConduire;
+
+  // --- L'état nominatif ----------------------------------------------------
+  // Les rubriques que la DORH tient d'un militaire. Facultatives comme le
+  // reste : elles se remplissent surtout pour le personnel de l'école, qui
+  // arrive avec son état nominatif.
+  final String? categorie;
+  final int? codeGrade;
+  final String? numeroMecano;
+  final DateTime? dateDebutService;
+  final DateTime? dateNomination;
+  final DateTime? dateRetraite;
+  final String? positionStatutaire;
+  final String? serviceAffectation;
+  final String? emploiTenu;
+  final String? diplomeMilitaire;
+  final DateTime? diplomeMilitaireObtenuLe;
+  final String? diplomeCivil;
+  final String? domaine;
+  final String? regieDorh;
+  final String? regieSolde;
+  final String? matriculeSolde;
+
+  /// L'unité d'appartenance : ENSOA, ou celle d'un militaire reversé.
+  final String? unite;
+
+  /// Vrai pour un NOUVEL AFFECTÉ : la fiche s'ouvre avec le titre, et
+  /// le mouvement d'affectation s'inscrit dans la foulée.
+  final bool nouvelAffecte;
+  final String? observations;
+
   final List<String> diplomes;
 
   /// Photo choisie mais pas encore envoyée — présente uniquement le temps
@@ -91,10 +151,14 @@ class ApprenantDraft {
   /// nouvelle photo n'est fournie (édition uniquement).
   final bool removePhoto;
 
+  static String? _jour(DateTime? date) =>
+      date == null ? null : DateFormat('yyyy-MM-dd').format(date);
+
   Map<String, dynamic> toInsertJson() {
     return {
       'division_id': divisionId,
       'classe_id': classeId,
+      'section_id': sectionId,
       'type': type,
       'nom': nom,
       'prenom': prenom,
@@ -122,7 +186,134 @@ class ApprenantDraft {
       'groupe_sanguin': groupeSanguin,
       'qualification': qualification,
       'permis_conduire': permisConduire,
+      'categorie': categorie,
+      'code_grade': codeGrade,
+      'numero_mecano': numeroMecano,
+      'date_debut_service': _jour(dateDebutService),
+      'date_nomination': _jour(dateNomination),
+      'date_retraite': _jour(dateRetraite),
+      'position_statutaire': positionStatutaire,
+      'nouvel_affecte': nouvelAffecte,
+      'service_affectation': serviceAffectation,
+      'emploi_tenu': emploiTenu,
+      'diplome_militaire': diplomeMilitaire,
+      'diplome_militaire_obtenu_le': _jour(diplomeMilitaireObtenuLe),
+      'diplome_civil': diplomeCivil,
+      'domaine': domaine,
+      'regie_dorh': regieDorh,
+      'regie_solde': regieSolde,
+      'matricule_solde': matriculeSolde,
+      'unite': unite,
+      'observations': observations,
     };
+  }
+
+  /// Les colonnes que la boîte « Modifier une fiche » tient réellement : les
+  /// rubriques de la fiche signalétique, et l'état nominatif du personnel.
+  ///
+  /// Un `null` y est une décision de l'agent — effacer un numéro de
+  /// téléphone, retirer un groupe sanguin saisi par erreur —, et doit donc
+  /// partir en base tel quel.
+  static const colonnesDeLaFiche = <String>{
+    'division_id',
+    'classe_id',
+    'section_id',
+    'type',
+    'nom',
+    'prenom',
+    'statut',
+    'matricule',
+    'grade',
+    'sexe',
+    'telephone',
+    'ethnie',
+    'date_naissance',
+    'lieu_naissance',
+    'situation_matrimoniale',
+    'nombre_enfants',
+    'nom_pere',
+    'nom_mere',
+    'email',
+    'urgence_nom',
+    'urgence_lien',
+    'urgence_contact',
+    'taille_cm',
+    'poids_kg',
+    'groupe_sanguin',
+    'qualification',
+    'permis_conduire',
+    // --- L'état nominatif, depuis que la boîte le tient -------------------
+    // Ces colonnes n'arrivaient que par l'import du classeur de la DORH :
+    // une donnée fausse ne se corrigeait qu'en réimportant tout. L'étape
+    // « Carrière militaire » les saisit désormais, pour le personnel.
+    //
+    // ⚠ Elles ne sont sans danger ici qu'à une condition : la boîte doit
+    // les PRÉREMPLIR à chaque ouverture, même quand elle ne les montre pas
+    // (fiche d'élève ou de stagiaire, qui n'a pas l'étape). Sans ce report,
+    // une correction de téléphone les renverrait à `null` — la panne même
+    // que `colonnesDeCarriere` avait été créée pour arrêter.
+    'categorie',
+    'code_grade',
+    'numero_mecano',
+    'date_debut_service',
+    'date_nomination',
+    'date_retraite',
+    'emploi_tenu',
+    'diplome_militaire',
+    'diplome_militaire_obtenu_le',
+    'diplome_civil',
+    'domaine',
+    'regie_dorh',
+    'regie_solde',
+    'matricule_solde',
+    'observations',
+  };
+
+  /// Les colonnes qu'aucun formulaire de fiche ne remplit.
+  ///
+  /// Elles ont une autre source que la saisie, et la boîte « Modifier » n'en
+  /// sait rien : elle ne doit donc rien en dire. Y figurent :
+  ///   · la position statutaire, le service et l'unité, que les mouvements
+  ///     du personnel écrivent par un déclencheur ;
+  ///   · `nouvel_affecte`, qui se donne à l'ouverture de la fiche et
+  ///     s'éteint par [ApprenantsRepository.marquerAncienPersonnel] — un
+  ///     titre ne se retire pas en corrigeant un téléphone ;
+  ///   · `contact`, vestige qu'aucun écran ne remplit plus : ce que la base
+  ///     en garde encore n'a pas à être effacé par une modification.
+  static const colonnesDeCarriere = <String>{
+    // La position statutaire, le service et l'unité suivent les MOUVEMENTS
+    // du personnel — affectation, mise à disposition, reversement — et un
+    // déclencheur serveur les écrit. Les faire saisir à la main laisserait
+    // la fiche contredire son journal, et le mouvement suivant écraserait
+    // la saisie sans prévenir. On les change en inscrivant un mouvement,
+    // qui dit aussi quand et par quel texte.
+    'position_statutaire',
+    'service_affectation',
+    'unite',
+    'nouvel_affecte',
+    'contact',
+  };
+
+  /// Ce qu'une MODIFICATION de fiche écrit : les seules colonnes que le
+  /// formulaire tient.
+  ///
+  /// [toInsertJson] porte toutes les colonnes, celles du formulaire comme
+  /// celles de la carrière ; c'est ce qu'il faut pour créer une fiche. Mais
+  /// envoyé en modification, il écrasait l'état nominatif entier d'un
+  /// militaire avec les `null` d'un brouillon qui ne le tenait pas : une
+  /// correction de numéro de téléphone vidait sa position statutaire, son
+  /// service, son unité, son mécano, ses dates de carrière et ses régies —
+  /// sans un mot à l'écran, et sans autre moyen de les retrouver qu'un
+  /// nouvel import du classeur de la DORH.
+  ///
+  /// Un filtre plutôt qu'une seconde liste de colonnes : toute colonne
+  /// ajoutée à [toInsertJson] suit d'elle-même, et `test/
+  /// modification_fiche_sans_perte_test.dart` refuse celle qui n'aurait été
+  /// rangée ni ici ni dans [colonnesDeCarriere].
+  Map<String, dynamic> toUpdateJson() {
+    final json = toInsertJson();
+    json.removeWhere((colonne, _) => !colonnesDeLaFiche.contains(colonne));
+    return json;
   }
 }
 
@@ -135,12 +326,28 @@ class ImportResult {
   final List<String> failed;
 }
 
+/// L'accès aux fiches d'apprenants.
+///
+/// ⚠ TOUTE REQUÊTE QUI REND UNE LISTE DOIT ÊTRE TRIÉE. Sans `.order()`,
+/// PostgreSQL rend les lignes dans l'ordre où il les trouve sur le disque :
+/// arbitraire, et surtout INSTABLE — une ligne modifiée est réécrite
+/// ailleurs et change de place. Le 2026-12-01, l'écran des espaces élèves
+/// affichait OHOUSSOU, OKIE, SADIA, KONE, puis le reste par ordre
+/// alphabétique : les quatre premières fiches avaient été touchées
+/// récemment. Chercher un nom dans 103 lignes devenait impossible.
+///
+/// Le tri porte sur `nom` PUIS `prenom` : sans le second, les homonymes —
+/// BAMBA ABOUDRAMANE et BAMBA MARIAM — s'ordonnent au hasard entre eux, et
+/// se réordonnent d'un chargement à l'autre.
+///
+/// `test/listes_triees_test.dart` garde cette règle.
 class ApprenantsRepository {
   Future<List<Apprenant>> fetchAll() async {
     final rows = await scolarite
         .from('apprenants')
         .select()
-        .order('nom', ascending: true);
+        .order('nom', ascending: true)
+        .order('prenom', ascending: true);
     return rows.map(Apprenant.fromJson).toList();
   }
 
@@ -151,7 +358,9 @@ class ApprenantsRepository {
     final rows = await scolarite
         .from('apprenants')
         .select()
-        .eq('classe_id', classeId);
+        .eq('classe_id', classeId)
+        .order('nom', ascending: true)
+        .order('prenom', ascending: true);
     return rows.map(Apprenant.fromJson).toList();
   }
 
@@ -167,7 +376,9 @@ class ApprenantsRepository {
     final rows = await scolarite
         .from('apprenants')
         .select('*, classes!inner(promotion_id)')
-        .eq('classes.promotion_id', promotionId);
+        .eq('classes.promotion_id', promotionId)
+        .order('nom', ascending: true)
+        .order('prenom', ascending: true);
     return rows.map(Apprenant.fromJson).toList();
   }
 
@@ -178,7 +389,9 @@ class ApprenantsRepository {
     final rows = await scolarite
         .from('apprenants')
         .select()
-        .eq('division_id', divisionId);
+        .eq('division_id', divisionId)
+        .order('nom', ascending: true)
+        .order('prenom', ascending: true);
     return rows.map(Apprenant.fromJson).toList();
   }
 
@@ -214,7 +427,10 @@ class ApprenantsRepository {
     ]..sort();
   }
 
-  Future<void> createApprenant(ApprenantDraft draft) async {
+  /// Rend l'identifiant de la fiche créée — l'enregistrement d'un nouvel
+  /// affecté enchaîne sur l'inscription de son mouvement d'affectation, qui
+  /// ne peut pas se passer de cet identifiant.
+  Future<String> createApprenant(ApprenantDraft draft) async {
     final inserted = await scolarite
         .from('apprenants')
         .insert(draft.toInsertJson())
@@ -223,12 +439,31 @@ class ApprenantsRepository {
     final apprenantId = inserted['id'] as String;
     await _applyPhoto(apprenantId, draft);
     await _replaceDiplomes(apprenantId, draft.diplomes);
+    return apprenantId;
   }
 
+  /// Le titre de nouvel affecté s'éteint : l'intéressé devient du personnel
+  /// de l'école comme un autre.
+  ///
+  /// Une seule colonne est écrite. La fiche n'est pas renvoyée entière, pour
+  /// qu'un marquage ne puisse pas, au passage, défaire ce qu'un autre écran
+  /// aurait modifié entre-temps.
+  Future<void> marquerAncienPersonnel(String apprenantId) async {
+    await scolarite
+        .from('apprenants')
+        .update({'nouvel_affecte': false})
+        .eq('id', apprenantId);
+  }
+
+  /// Modifie une fiche sans toucher à ce que le formulaire ne tient pas :
+  /// l'écriture est limitée aux colonnes de la fiche signalétique
+  /// ([ApprenantDraft.toUpdateJson]). Ce que le formulaire ne tient pas —
+  /// position statutaire, service, unité — reste en place : cela vient des
+  /// mouvements du personnel, pas d'ici.
   Future<void> updateApprenant(String apprenantId, ApprenantDraft draft) async {
     await scolarite
         .from('apprenants')
-        .update(draft.toInsertJson())
+        .update(draft.toUpdateJson())
         .eq('id', apprenantId);
     await _applyPhoto(apprenantId, draft);
     await _replaceDiplomes(apprenantId, draft.diplomes);
@@ -339,29 +574,50 @@ class ApprenantsRepository {
         final label = (draft.matricule?.isNotEmpty ?? false)
             ? draft.matricule!
             : '${draft.nom} ${draft.prenom}';
-        failed.add('$label : $e');
+        failed.add('$label : ${messageErreur(e)}');
       }
     }
     return ImportResult(inserted: inserted, failed: failed);
+  }
+
+  /// Pose une photo sur une fiche, sans toucher au reste.
+  ///
+  /// Le formulaire d'enregistrement envoie la photo avec les trente autres
+  /// rubriques ; l'import en masse et le bouton de la fiche n'ont que la
+  /// photo à porter. Passer par un brouillon complet obligerait à
+  /// reconstruire la fiche entière pour changer un visage — et à risquer
+  /// d'écraser au passage ce qu'une autre main vient de corriger.
+  Future<void> poserPhoto({
+    required String apprenantId,
+    required Uint8List bytes,
+    required String fileName,
+  }) => _televerserPhoto(apprenantId, bytes, fileName);
+
+  Future<void> _televerserPhoto(
+    String apprenantId,
+    Uint8List bytes,
+    String fileName,
+  ) async {
+    final ext = fileName.contains('.') ? fileName.split('.').last : 'jpg';
+    final path = '$apprenantId.$ext';
+    await supabase.storage
+        .from(_photoBucket)
+        .uploadBinary(
+          path,
+          bytes,
+          fileOptions: const FileOptions(upsert: true),
+        );
+    await scolarite
+        .from('apprenants')
+        .update({'photo_path': path})
+        .eq('id', apprenantId);
   }
 
   Future<void> _applyPhoto(String apprenantId, ApprenantDraft draft) async {
     final bytes = draft.photoBytes;
     final fileName = draft.photoFileName;
     if (bytes != null && fileName != null) {
-      final ext = fileName.contains('.') ? fileName.split('.').last : 'jpg';
-      final path = '$apprenantId.$ext';
-      await supabase.storage
-          .from(_photoBucket)
-          .uploadBinary(
-            path,
-            bytes,
-            fileOptions: const FileOptions(upsert: true),
-          );
-      await scolarite
-          .from('apprenants')
-          .update({'photo_path': path})
-          .eq('id', apprenantId);
+      await _televerserPhoto(apprenantId, bytes, fileName);
     } else if (draft.removePhoto) {
       await scolarite
           .from('apprenants')

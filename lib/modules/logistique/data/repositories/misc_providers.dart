@@ -76,49 +76,18 @@ class UsersNotifier extends Notifier<List<AppUser>> {
   }
 
   Future<void> refresh() async {
-    final rows = await socle.from('profiles').select();
+    // `nom_complet` est une colonne engendrée par la base à partir de
+    // prénom + nom : c'est exactement ce que l'écran affiche, donc le bon
+    // critère. Sans tri, la liste des comptes se réordonnait à chaque
+    // modification, et aucun écran ne la reclasse.
+    final rows = await socle
+        .from('profiles')
+        .select()
+        .order('nom_complet', ascending: true);
     state = (rows as List)
         .map((r) => _appUserFromRow(r as Map<String, dynamic>))
         .toList();
     ref.read(chargementProvider.notifier).marquerCharge('utilisateurs');
-  }
-
-  /// L'app n'a pas les droits pour créer un compte Supabase Auth (ça exige
-  /// la clé service_role, jamais embarquée côté client) : cette opération
-  /// passe par la fonction serveur `admin-create-user`, qui détient cette
-  /// clé côté Supabase et vérifie elle-même que l'appelant est bien un
-  /// administrateur avant d'agir. Crée le compte ET la fiche `profiles` en
-  /// un seul appel — retourne l'UUID du nouveau compte.
-  Future<String> creerUtilisateurComplet({
-    required String email,
-    required String password,
-    required String matricule,
-    required String nomComplet,
-    required String grade,
-    required RoleLogistique role,
-    String? celluleId,
-  }) async {
-    final reponse = await supabase.functions.invoke(
-      'admin-create-user',
-      body: {
-        'email': email,
-        'password': password,
-        'matricule': matricule,
-        'nomComplet': nomComplet,
-        'grade': grade,
-        'role': _roleToDb(role),
-        'celluleId': celluleId == null ? null : int.parse(celluleId),
-      },
-    );
-    final data = reponse.data;
-    if (data is Map && data['error'] != null) {
-      throw Exception(data['error']);
-    }
-    if (data is! Map || data['id'] == null) {
-      throw Exception('Réponse inattendue de la fonction serveur.');
-    }
-    await refresh();
-    return data['id'] as String;
   }
 
   Future<void> modifier({
@@ -401,7 +370,6 @@ class NotificationsNotifier extends Notifier<List<AppNotification>> {
   /// que `notifications_insert` interdit depuis le durcissement du
   /// 10 septembre : dans le canal officiel de l'école, un message adressé à
   /// une unité par n'importe quel compte est un hameçonnage crédible.
-
 }
 
 String _roleToDb(RoleLogistique role) {

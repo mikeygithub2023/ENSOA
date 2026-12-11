@@ -1,6 +1,8 @@
 import 'package:sig_ensoa/core/formulaire.dart';
-import 'dart:io' show Platform;
 import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -15,9 +17,15 @@ import '../../models/classe.dart';
 import '../../models/diplome.dart';
 import '../../models/division.dart';
 import '../../models/promotion.dart';
+import '../../models/section.dart';
+import '../matieres/providers/matieres_providers.dart';
+import '../../models/mouvement_personnel.dart';
 import 'data/apprenants_repository.dart';
+import 'data/mouvements_repository.dart';
+import 'providers/mouvements_providers.dart';
 import 'grade_defaults.dart';
 import 'providers/apprenants_providers.dart';
+import 'package:sig_ensoa/core/telephone.dart';
 
 const _situationMatrimonialeOptions = [
   'Célibataire',
@@ -36,29 +44,34 @@ const _groupeSanguinOptions = [
   'O-',
 ];
 
+/// Les étapes de la boîte, nommées plutôt que numérotées.
+///
+/// « Carrière militaire » ne paraît que sur une fiche de personnel : un rang
+/// ne dirait donc plus laquelle, la liste changeant d'une fiche à l'autre.
+enum _Etape { identite, carriere, filiation, urgence, formation, recap }
+
 class _StepDef {
-  const _StepDef(this.label);
+  const _StepDef(this.id, this.label);
+  final _Etape id;
   final String label;
 }
 
-const _steps = <_StepDef>[
-  _StepDef('Identité'),
-  _StepDef('Filiation'),
-  _StepDef('Urgence & santé'),
-  _StepDef('Formation civile'),
-  _StepDef('Récapitulatif'),
-];
-
-/// Ouvre le formulaire d'enregistrement d'un élève/stagiaire — reprend les
-/// rubriques de la fiche signalétique papier (DFS), réparties en étapes. Le
-/// type, la division et la classe/stage ne sont pas demandés : on est déjà
-/// dans une classe/stage précis au moment d'ouvrir ce formulaire.
+/// Ouvre le formulaire d'enregistrement d'une fiche — reprend les rubriques
+/// de la fiche signalétique papier (DFS), réparties en étapes. Le type, la
+/// division et la classe/stage ne sont pas demandés : on est déjà dans une
+/// portée précise au moment d'ouvrir ce formulaire.
+///
+/// [classe] est nulle pour le personnel de l'école : la Division de
+/// Commandement et Logistique n'instruit personne, elle n'a ni phase ni
+/// stage où ouvrir une fiche. C'est ce qui distingue les trois types —
+/// phase : élève, stage : stagiaire, rien : personnel.
 Future<void> showRegisterApprenantDialog(
   BuildContext context, {
   required Division division,
-  required Classe classe,
+  required Classe? classe,
   Promotion? promotion,
   Apprenant? existing,
+  bool nouvelAffecte = false,
 }) {
   return showDialog<void>(
     context: context,
@@ -70,6 +83,7 @@ Future<void> showRegisterApprenantDialog(
         classe: classe,
         promotion: promotion,
         existing: existing,
+        nouvelAffecte: nouvelAffecte,
       ),
     ),
   );
@@ -81,19 +95,26 @@ class _RegisterApprenantDialog extends ConsumerStatefulWidget {
     required this.classe,
     this.promotion,
     this.existing,
+    this.nouvelAffecte = false,
   });
 
   final Division division;
 
   /// La phase où l'élève commence — celle où il se trouve aujourd'hui.
-  /// Pour un stagiaire, son stage.
-  final Classe classe;
+  /// Pour un stagiaire, son stage. Nulle pour le personnel de l'école.
+  final Classe? classe;
 
   /// La promotion dans laquelle l'élève est inscrit. C'est elle qui le
   /// rattache à l'école : il suivra toutes ses phases. Nulle pour un
   /// stagiaire.
   final Promotion? promotion;
   final Apprenant? existing;
+
+  /// La fiche s'ouvre pour un militaire qui ARRIVE à l'école : elle porte le
+  /// titre de nouvel affecté, et son mouvement d'affectation s'inscrit dans
+  /// la foulée. Sans objet en modification — un titre ne se donne pas en
+  /// corrigeant un numéro de téléphone.
+  final bool nouvelAffecte;
 
   @override
   ConsumerState<_RegisterApprenantDialog> createState() =>
@@ -123,6 +144,37 @@ class _RegisterApprenantDialogState
   final _qualificationCtrl = TextEditingController();
   final _permisCtrl = TextEditingController();
 
+  // --- L'état nominatif de la DORH ---------------------------------------
+  // Il n'arrivait que par l'import du classeur Excel : une catégorie fausse,
+  // un mécano mal lu, une date de retraite absente ne se corrigeaient qu'en
+  // réimportant tout.
+  final _codeGradeCtrl = TextEditingController();
+  final _mecanoCtrl = TextEditingController();
+  final _emploiTenuCtrl = TextEditingController();
+  final _diplomeMilitaireCtrl = TextEditingController();
+  final _domaineCtrl = TextEditingController();
+  final _diplomeCivilCtrl = TextEditingController();
+  final _matriculeSoldeCtrl = TextEditingController();
+  final _regieDorhCtrl = TextEditingController();
+  final _regieSoldeCtrl = TextEditingController();
+  final _observationsCtrl = TextEditingController();
+  String? _categorie;
+  DateTime? _dateDebutService;
+  DateTime? _dateNomination;
+  DateTime? _dateRetraite;
+  DateTime? _diplomeMilitaireObtenuLe;
+
+  // --- Ce qui n'existe que pour un nouvel affecté ---------------------------
+  final _serviceCtrl = TextEditingController();
+  final _referenceCtrl = TextEditingController();
+  final _observationAffectationCtrl = TextEditingController();
+
+  /// Le jour où l'affectation prend effet. Posée à aujourd'hui à l'ouverture
+  /// plutôt que laissée vide : une arrivée se saisit le jour où elle a lieu,
+  /// et une date obligatoire qu'on oublie de remplir arrête un formulaire de
+  /// cinq étapes à la dernière.
+  DateTime? _dateAffectation;
+
   DateTime? _dateNaissance;
   String? _situationMatrimoniale;
   String? _sexe;
@@ -146,16 +198,94 @@ class _RegisterApprenantDialogState
 
   bool get _isEditing => widget.existing != null;
 
+  /// La section de sa promotion, quand la répartition est faite.
+  String? _sectionId;
+
+  /// Ce que la fiche décrit, déduit de la portée : une phase tient des
+  /// élèves, un stage des stagiaires, et l'absence des deux — la Division
+  /// de Commandement et Logistique — du personnel.
+  String get _typeFiche => switch (widget.classe?.type) {
+    ClasseType.phase => 'eleve',
+    ClasseType.stage => 'stagiaire',
+    null => 'personnel',
+  };
+
+  /// Cette fiche tient-elle un état nominatif ?
+  ///
+  /// Le personnel de l'école arrive avec le sien — catégorie, mécano, dates
+  /// de carrière, régies, emploi tenu. Un élève en formation n'en porte
+  /// rien : lui ouvrir l'étape allongerait d'une page l'inscription d'une
+  /// promotion entière, pour des champs qui resteraient vides. Le stagiaire
+  /// suit l'élève : sa fiche relève de la Scolarité, pas du bureau RH.
+  bool get _tientUnEtatNominatif => _typeFiche == 'personnel';
+
+  /// Les étapes de cette fiche-ci.
+  List<_StepDef> get _steps => [
+    const _StepDef(_Etape.identite, 'Identité'),
+    if (_tientUnEtatNominatif)
+      const _StepDef(_Etape.carriere, 'Carrière militaire'),
+    const _StepDef(_Etape.filiation, 'Filiation'),
+    const _StepDef(_Etape.urgence, 'Urgence & santé'),
+    const _StepDef(_Etape.formation, 'Formation'),
+    const _StepDef(_Etape.recap, 'Récapitulatif'),
+  ];
+
+  /// OFF, SOF, MDR — et la catégorie déjà portée par la fiche si elle n'en
+  /// est pas une. Les listes reçues en ont parfois d'autres ; une liste
+  /// fermée les perdrait à la première correction.
+  List<String> get _categoriesProposees {
+    const connues = ['OFF', 'SOF', 'MDR'];
+    final existante = widget.existing?.categorie?.trim();
+    return [
+      ...connues,
+      if (existante != null &&
+          existante.isNotEmpty &&
+          !connues.contains(existante))
+        existante,
+    ];
+  }
+
+  /// La promotion où l'élève est inscrit, d'où qu'on la tienne : de
+  /// l'écran qui a ouvert le formulaire, de la fiche qu'on modifie, ou de
+  /// la phase elle-même. Nulle pour un stagiaire et pour le personnel —
+  /// c'est elle qui décide si la section se demande.
+  String? get _promotionId =>
+      widget.promotion?.id ??
+      widget.existing?.promotionId ??
+      widget.classe?.promotionId;
+
+  /// Le mot qui désigne la fiche, au singulier.
+  String get _motFiche => switch (widget.classe?.type) {
+    ClasseType.phase => 'élève',
+    ClasseType.stage => 'stagiaire',
+    null => widget.nouvelAffecte ? 'nouvel affecté' : 'membre du personnel',
+  };
+
   @override
   void initState() {
     super.initState();
+    if (widget.nouvelAffecte) _dateAffectation = DateTime.now();
     final existing = widget.existing;
     if (existing == null) {
-      if (widget.classe.type == ClasseType.phase) {
-        _gradeCtrl.text = defaultGradeForClasse(widget.classe.nom) ?? '';
+      final classe = widget.classe;
+      if (classe != null && classe.type == ClasseType.phase) {
+        // Le grade se lit sur la PROMOTION de la phase, pas sur la
+        // phase elle-même. Tant que les promotions ne sont pas
+        // chargées, on ne propose rien plutôt que de proposer faux.
+        final promotions =
+            ref.read(promotionsListProvider).value ?? const <Promotion>[];
+        final promotion = promotions
+            .where((p) => p.id == classe.promotionId)
+            .map((p) => p.nom)
+            .firstOrNull;
+        _gradeCtrl.text =
+            gradeDeLaPromotion(promotion, divisionCode: widget.division.code) ??
+            '';
       }
       return;
     }
+
+    _sectionId = existing.sectionId;
 
     _matriculeCtrl.text = existing.matricule ?? '';
     _gradeCtrl.text = existing.grade ?? '';
@@ -175,6 +305,26 @@ class _RegisterApprenantDialogState
     _poidsCtrl.text = existing.poidsKg?.toString() ?? '';
     _qualificationCtrl.text = existing.qualification ?? '';
     _permisCtrl.text = existing.permisConduire ?? '';
+
+    // ⚠ L'état nominatif se reprend TOUJOURS, même quand l'étape ne paraît
+    // pas — fiche d'élève ou de stagiaire. La modification écrit maintenant
+    // ces colonnes : un champ laissé vide les effacerait, et c'est
+    // exactement la panne que le partage des colonnes avait arrêtée.
+    _categorie = existing.categorie;
+    _codeGradeCtrl.text = existing.codeGrade?.toString() ?? '';
+    _mecanoCtrl.text = existing.numeroMecano ?? '';
+    _emploiTenuCtrl.text = existing.emploiTenu ?? '';
+    _dateDebutService = existing.dateDebutService;
+    _dateNomination = existing.dateNomination;
+    _dateRetraite = existing.dateRetraite;
+    _diplomeMilitaireCtrl.text = existing.diplomeMilitaire ?? '';
+    _diplomeMilitaireObtenuLe = existing.diplomeMilitaireObtenuLe;
+    _domaineCtrl.text = existing.domaine ?? '';
+    _diplomeCivilCtrl.text = existing.diplomeCivil ?? '';
+    _matriculeSoldeCtrl.text = existing.matriculeSolde ?? '';
+    _regieDorhCtrl.text = existing.regieDorh ?? '';
+    _regieSoldeCtrl.text = existing.regieSolde ?? '';
+    _observationsCtrl.text = existing.observations ?? '';
     _dateNaissance = existing.dateNaissance;
     _situationMatrimoniale = existing.situationMatrimoniale;
     _sexe = existing.sexe;
@@ -206,8 +356,13 @@ class _RegisterApprenantDialogState
 
   /// L'appareil photo n'existe que sur la tablette : `image_picker` ne sait
   /// pas ouvrir de caméra sur le poste de travail, et proposer un bouton qui
-  /// ne fait rien serait pire que de ne pas le proposer.
-  bool get _peutPhotographier => Platform.isAndroid || Platform.isIOS;
+  /// ne fait rien serait pire que de ne pas le proposer. Sur le web (PWA), on
+  /// s'en tient au choix de fichier, qui ouvre lui-même la caméra là où le
+  /// navigateur le permet — un bouton « prendre une photo » n'y est pas sûr.
+  bool get _peutPhotographier =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
 
   /// Prise de vue sur place — l'élève est devant l'agent qui l'inscrit.
   ///
@@ -274,6 +429,19 @@ class _RegisterApprenantDialogState
       _poidsCtrl,
       _qualificationCtrl,
       _permisCtrl,
+      _codeGradeCtrl,
+      _mecanoCtrl,
+      _emploiTenuCtrl,
+      _diplomeMilitaireCtrl,
+      _domaineCtrl,
+      _diplomeCivilCtrl,
+      _matriculeSoldeCtrl,
+      _regieDorhCtrl,
+      _regieSoldeCtrl,
+      _observationsCtrl,
+      _serviceCtrl,
+      _referenceCtrl,
+      _observationAffectationCtrl,
       _nouveauDiplomeCtrl,
     ]) {
       c.dispose();
@@ -419,8 +587,9 @@ class _RegisterApprenantDialogState
   ApprenantDraft _buildDraft() {
     return ApprenantDraft(
       divisionId: widget.division.id,
-      classeId: widget.classe.id,
-      type: widget.classe.type == ClasseType.phase ? 'eleve' : 'stagiaire',
+      classeId: widget.classe?.id,
+      type: _typeFiche,
+      sectionId: _sectionId,
       matricule: _emptyToNull(_matriculeCtrl.text),
       nom: _nomCtrl.text.trim(),
       prenom: _prenomsCtrl.text.trim(),
@@ -444,6 +613,39 @@ class _RegisterApprenantDialogState
       groupeSanguin: _groupeSanguin,
       qualification: _emptyToNull(_qualificationCtrl.text),
       permisConduire: _emptyToNull(_permisCtrl.text),
+      // L'état nominatif part TOUJOURS, même d'une fiche qui n'a pas
+      // l'étape : ce sont alors les valeurs lues à l'ouverture, réécrites à
+      // l'identique. Les omettre reviendrait à les effacer, puisque la
+      // modification tient désormais ces colonnes.
+      categorie: _categorie,
+      codeGrade: int.tryParse(_codeGradeCtrl.text.trim()),
+      numeroMecano: _emptyToNull(_mecanoCtrl.text),
+      dateDebutService: _dateDebutService,
+      dateNomination: _dateNomination,
+      dateRetraite: _dateRetraite,
+      emploiTenu: _emptyToNull(_emploiTenuCtrl.text),
+      diplomeMilitaire: _emptyToNull(_diplomeMilitaireCtrl.text),
+      diplomeMilitaireObtenuLe: _diplomeMilitaireObtenuLe,
+      domaine: _emptyToNull(_domaineCtrl.text),
+      diplomeCivil: _emptyToNull(_diplomeCivilCtrl.text),
+      matriculeSolde: _emptyToNull(_matriculeSoldeCtrl.text),
+      regieDorh: _emptyToNull(_regieDorhCtrl.text),
+      regieSolde: _emptyToNull(_regieSoldeCtrl.text),
+      observations: _emptyToNull(_observationsCtrl.text),
+      // Le titre ne se donne qu'à l'ouverture de la fiche. En modification,
+      // on reporte ce qui est déjà en base : le brouillon dit alors la vérité
+      // sur la fiche, et le récapitulatif avec lui.
+      //
+      // `nouvel_affecte` ne part d'ailleurs plus en base lors d'une
+      // modification — ApprenantDraft.toUpdateJson n'écrit que les colonnes
+      // du formulaire. Ce report reste la seconde barrière : l'une protège
+      // la colonne, l'autre la valeur qu'on affiche.
+      nouvelAffecte: _isEditing
+          ? (widget.existing?.nouvelAffecte ?? false)
+          : widget.nouvelAffecte,
+      serviceAffectation: widget.nouvelAffecte
+          ? _emptyToNull(_serviceCtrl.text)?.toUpperCase()
+          : null,
       diplomes: _selectedDiplomes.toList(),
       photoBytes: _photoBytes,
       photoFileName: _photoName,
@@ -464,7 +666,29 @@ class _RegisterApprenantDialogState
       if (_isEditing) {
         await repository.updateApprenant(widget.existing!.id, draft);
       } else {
-        await repository.createApprenant(draft);
+        final nouvelId = await repository.createApprenant(draft);
+        if (widget.nouvelAffecte) {
+          // La fiche existe, l'affectation s'inscrit au journal. Le
+          // déclencheur serveur en tire le reste — statut, position, unité
+          // ENSOA, service —, ce que la fiche seule ne saurait poser.
+          //
+          // Les deux écritures ne sont pas une transaction : si celle-ci
+          // échoue, la fiche demeure, sans mouvement. C'est le moindre mal —
+          // le militaire est enregistré, et le mouvement se réinscrit depuis
+          // sa fiche. L'inverse, effacer la fiche, perdrait la saisie.
+          await ref
+              .read(mouvementsRepositoryProvider)
+              .inscrire(
+                MouvementDraft(
+                  apprenantId: nouvelId,
+                  nature: NatureMouvement.affectation,
+                  dateEffet: _dateAffectation ?? DateTime.now(),
+                  serviceApres: _emptyToNull(_serviceCtrl.text)?.toUpperCase(),
+                  reference: _emptyToNull(_referenceCtrl.text),
+                  observation: _emptyToNull(_observationAffectationCtrl.text),
+                ),
+              );
+        }
       }
       ref.invalidate(apprenantsListProvider);
       if (_isEditing) {
@@ -477,7 +701,10 @@ class _RegisterApprenantDialogState
           content: Text(
             _isEditing
                 ? 'Modifications enregistrées.'
-                : 'Élève/stagiaire enregistré avec succès.',
+                : widget.nouvelAffecte
+                ? 'Nouvel affecté enregistré. Son affectation est inscrite '
+                      'à son journal.'
+                : 'Fiche enregistrée avec succès.',
           ),
           backgroundColor: AppColors.success,
         ),
@@ -505,12 +732,8 @@ class _RegisterApprenantDialogState
                 Expanded(
                   child: Text(
                     _isEditing
-                        ? (widget.classe.type == ClasseType.phase
-                              ? 'Modifier un élève'
-                              : 'Modifier un stagiaire')
-                        : (widget.classe.type == ClasseType.phase
-                              ? 'Enregistrer un élève'
-                              : 'Enregistrer un stagiaire'),
+                        ? 'Modifier un $_motFiche'
+                        : 'Enregistrer un $_motFiche',
                     style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w800,
@@ -690,9 +913,15 @@ class _RegisterApprenantDialogState
     );
   }
 
+  List<Section> get _sectionsDisponibles {
+    final promotionId = _promotionId;
+    if (promotionId == null) return const [];
+    return ref.watch(sectionsParPromotionProvider(promotionId));
+  }
+
   Widget _buildStepContent(int step) {
-    switch (step) {
-      case 0:
+    switch (_steps[step].id) {
+      case _Etape.identite:
         return Column(
           key: const ValueKey('step-identite'),
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -701,7 +930,11 @@ class _RegisterApprenantDialogState
               TextFormField(
                 controller: _matriculeCtrl,
                 decoration: const InputDecoration(labelText: 'Matricule'),
-                validator: widget.classe.type == ClasseType.stage
+                // L'élève peut n'avoir pas encore de matricule : il le
+                // reçoit à l'incorporation. Le stagiaire et le militaire de
+                // l'école en ont un depuis longtemps, et c'est par lui
+                // qu'on les retrouve.
+                validator: widget.classe?.type != ClasseType.phase
                     ? (v) => (v == null || v.trim().isEmpty)
                           ? 'Champ requis'
                           : null
@@ -712,6 +945,28 @@ class _RegisterApprenantDialogState
                 decoration: const InputDecoration(labelText: 'Grade'),
               ),
             ]),
+            // La section ne paraît que là où elle existe : une promotion
+            // qui n'a pas encore été répartie, un stage ou le personnel
+            // n'ont rien à y choisir. Elle se crée depuis l'écran des
+            // promotions, pas ici — ce formulaire affecte, il n'organise
+            // pas.
+            if (_sectionsDisponibles.isNotEmpty)
+              _FieldRow([
+                DropdownButtonFormField<String?>(
+                  isExpanded: true,
+                  initialValue: _sectionId,
+                  decoration: const InputDecoration(labelText: 'Section'),
+                  items: [
+                    const DropdownMenuItem<String?>(child: Text('Non affecté')),
+                    for (final section in _sectionsDisponibles)
+                      DropdownMenuItem<String?>(
+                        value: section.id,
+                        child: Text(section.nom),
+                      ),
+                  ],
+                  onChanged: (value) => setState(() => _sectionId = value),
+                ),
+              ]),
             // Le statut ne se choisit pas à l'inscription — on n'inscrit
             // pas quelqu'un déjà radié — mais il doit pouvoir être repris
             // ensuite : c'est ici qu'on radie, suspend ou diplôme.
@@ -722,8 +977,12 @@ class _RegisterApprenantDialogState
                   initialValue: _statut,
                   decoration: const InputDecoration(labelText: 'Statut'),
                   items: [
+                    // « Reversé » vient d'un mouvement, qui dit où et
+                    // quand : il ne se pose pas d'ici.
                     for (final s in ApprenantStatut.values)
-                      DropdownMenuItem(value: s, child: Text(s.label)),
+                      if (s != ApprenantStatut.reverse ||
+                          _statut == ApprenantStatut.reverse)
+                        DropdownMenuItem(value: s, child: Text(s.label)),
                   ],
                   onChanged: (value) =>
                       setState(() => _statut = value ?? _statut),
@@ -764,7 +1023,7 @@ class _RegisterApprenantDialogState
             ]),
             _FieldRow([
               _DatePickerField(
-                label: 'Née le',
+                label: 'Né(e) le',
                 value: _dateNaissance,
                 onChanged: (date) => setState(() => _dateNaissance = date),
               ),
@@ -780,6 +1039,51 @@ class _RegisterApprenantDialogState
               decoration: const InputDecoration(labelText: 'E-mail'),
               keyboardType: TextInputType.emailAddress,
             ),
+            if (widget.nouvelAffecte) ...[
+              const SizedBox(height: 20),
+              const _SubSectionLabel('Affectation à l\'école'),
+              // Ce bloc n'existe que pour une arrivée. Ce qu'on y saisit ne
+              // va pas sur la fiche mais au journal des mouvements : c'est
+              // lui qui garde d'où vient l'homme et par quel texte.
+              _FieldRow([
+                _DatePickerField(
+                  label: 'Affecté le *',
+                  value: _dateAffectation,
+                  // Une affectation peut être signée pour plus tard : la
+                  // date d'effet va jusqu'à un an devant, comme dans la
+                  // boîte des mouvements.
+                  lastDate: DateTime.now().add(const Duration(days: 366)),
+                  onChanged: (date) => setState(() => _dateAffectation = date),
+                ),
+                TextFormField(
+                  controller: _serviceCtrl,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(
+                    labelText: 'Service d\'affectation',
+                  ),
+                ),
+              ]),
+              _FieldRow([
+                TextFormField(
+                  controller: _referenceCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Référence (décision, note de service)',
+                  ),
+                ),
+              ]),
+              TextFormField(
+                controller: _observationAffectationCtrl,
+                decoration: const InputDecoration(labelText: 'Observation'),
+                maxLines: 2,
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Il portera le titre de nouvel affecté jusqu\'à ce que '
+                'l\'administrateur ou le chef du bureau RH le marque comme '
+                'personnel de l\'école.',
+                style: TextStyle(color: AppColors.inkMuted, fontSize: 12),
+              ),
+            ],
             const SizedBox(height: 16),
             _PhotoPicker(
               bytes: _photoBytes,
@@ -791,7 +1095,9 @@ class _RegisterApprenantDialogState
             ),
           ],
         );
-      case 1:
+      case _Etape.carriere:
+        return _buildCarriereContent();
+      case _Etape.filiation:
         return Column(
           key: const ValueKey('step-filiation'),
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -838,7 +1144,7 @@ class _RegisterApprenantDialogState
             ]),
           ],
         );
-      case 2:
+      case _Etape.urgence:
         return Column(
           key: const ValueKey('step-urgence-sante'),
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -885,11 +1191,48 @@ class _RegisterApprenantDialogState
             ),
           ],
         );
-      case 3:
+      case _Etape.formation:
         return Column(
           key: const ValueKey('step-formation'),
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (_tientUnEtatNominatif) ...[
+              const _SubSectionLabel('Formation militaire'),
+              _FieldRow([
+                TextFormField(
+                  controller: _diplomeMilitaireCtrl,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(
+                    labelText: 'Diplôme militaire',
+                  ),
+                ),
+                _DatePickerField(
+                  label: 'Obtenu le',
+                  value: _diplomeMilitaireObtenuLe,
+                  onChanged: (date) =>
+                      setState(() => _diplomeMilitaireObtenuLe = date),
+                ),
+              ]),
+              _FieldRow([
+                TextFormField(
+                  controller: _domaineCtrl,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(
+                    labelText: 'Domaine de spécialité',
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 20),
+              const _SubSectionLabel('Formation civile'),
+              _FieldRow([
+                TextFormField(
+                  controller: _diplomeCivilCtrl,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(labelText: 'Diplôme civil'),
+                ),
+              ]),
+              const SizedBox(height: 8),
+            ],
             const _SubSectionLabel('Diplôme(s)'),
             if (_selectedDiplomes.isEmpty)
               const Text(
@@ -930,10 +1273,126 @@ class _RegisterApprenantDialogState
             ]),
           ],
         );
-      default:
+      case _Etape.recap:
         return _buildRecapContent();
     }
   }
+
+  /// L'état nominatif, tel que la DORH le tient.
+  ///
+  /// Ce qu'on n'y trouve pas, et pourquoi : l'unité d'appartenance, la
+  /// position statutaire et le service d'affectation suivent les MOUVEMENTS
+  /// du personnel — affectation, mise à disposition, reversement —, qu'un
+  /// déclencheur serveur reporte sur la fiche. Les saisir ici laisserait la
+  /// fiche contredire son journal, et le mouvement suivant écraserait la
+  /// saisie sans prévenir.
+  Widget _buildCarriereContent() {
+    return Column(
+      key: const ValueKey('step-carriere'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _FieldRow([
+          DropdownButtonFormField<String?>(
+            isExpanded: true,
+            initialValue: _categorie,
+            decoration: const InputDecoration(labelText: 'Catégorie'),
+            items: [
+              const DropdownMenuItem<String?>(child: Text('Non renseignée')),
+              for (final c in _categoriesProposees)
+                DropdownMenuItem<String?>(
+                  value: c,
+                  child: Text(libelleCategorie(c) ?? c),
+                ),
+            ],
+            onChanged: (value) => setState(() => _categorie = value),
+          ),
+          TextFormField(
+            controller: _codeGradeCtrl,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'Code grade DORH'),
+            validator: (v) {
+              final texte = (v ?? '').trim();
+              if (texte.isEmpty || int.tryParse(texte) != null) return null;
+              return 'Un nombre, ou rien';
+            },
+          ),
+        ]),
+        _FieldRow([
+          TextFormField(
+            controller: _mecanoCtrl,
+            decoration: const InputDecoration(labelText: 'N° mécanographique'),
+          ),
+          TextFormField(
+            controller: _emploiTenuCtrl,
+            textCapitalization: TextCapitalization.characters,
+            decoration: const InputDecoration(labelText: 'Emploi tenu'),
+          ),
+        ]),
+        _FieldRow([
+          _DatePickerField(
+            label: 'Début de service',
+            value: _dateDebutService,
+            onChanged: (date) => setState(() => _dateDebutService = date),
+          ),
+          _DatePickerField(
+            label: 'Nomination au grade',
+            value: _dateNomination,
+            onChanged: (date) => setState(() => _dateNomination = date),
+          ),
+        ]),
+        _FieldRow([
+          _DatePickerField(
+            label: 'Départ à la retraite',
+            value: _dateRetraite,
+            // Elle tombe des dizaines d'années devant : le calendrier doit
+            // pouvoir l'atteindre, là où une date de naissance s'arrête à
+            // aujourd'hui.
+            lastDate: DateTime(2100),
+            onChanged: (date) => setState(() => _dateRetraite = date),
+          ),
+        ]),
+        const SizedBox(height: 20),
+        const _SubSectionLabel('Solde et régie'),
+        _FieldRow([
+          TextFormField(
+            controller: _matriculeSoldeCtrl,
+            decoration: const InputDecoration(labelText: 'Matricule solde'),
+          ),
+          TextFormField(
+            controller: _regieDorhCtrl,
+            textCapitalization: TextCapitalization.characters,
+            decoration: const InputDecoration(labelText: 'Régie DORH'),
+          ),
+          TextFormField(
+            controller: _regieSoldeCtrl,
+            textCapitalization: TextCapitalization.characters,
+            decoration: const InputDecoration(labelText: 'Régie solde'),
+          ),
+        ]),
+        const SizedBox(height: 20),
+        const _SubSectionLabel('Observations'),
+        TextFormField(
+          controller: _observationsCtrl,
+          maxLines: 3,
+          decoration: const InputDecoration(
+            labelText: 'Observations (colonne OBS de l\'état nominatif)',
+          ),
+        ),
+        const SizedBox(height: 16),
+        const Text(
+          'L\'unité d\'appartenance, la position statutaire et le service '
+          'd\'affectation ne se saisissent pas ici : ils suivent les '
+          'mouvements du personnel. Pour les changer, enregistrez un '
+          'mouvement depuis la fiche — il dit aussi quand et par quel texte.',
+          style: TextStyle(color: AppColors.inkMuted, fontSize: 12),
+        ),
+      ],
+    );
+  }
+
+  /// Une date comme le récapitulatif la lit, ou un tiret.
+  static String _jourLu(DateTime? jour) =>
+      jour == null ? '—' : DateFormat('dd/MM/yyyy').format(jour);
 
   Widget _buildRecapContent() {
     final draft = _buildDraft();
@@ -952,6 +1411,20 @@ class _RegisterApprenantDialogState
           removed: _photoRemoved,
         ),
         const SizedBox(height: 8),
+        if (widget.nouvelAffecte)
+          _RecapSection(
+            title: 'Affectation à l\'école',
+            rows: {
+              'Affecté le': _dateAffectation == null
+                  ? '—'
+                  : DateFormat('dd/MM/yyyy').format(_dateAffectation!),
+              'Service': draft.serviceAffectation ?? '—',
+              'Référence': _emptyToNull(_referenceCtrl.text) ?? '—',
+              'Observation':
+                  _emptyToNull(_observationAffectationCtrl.text) ?? '—',
+              'Titre': 'Nouvel affecté',
+            },
+          ),
         _RecapSection(
           title: 'Identité',
           rows: {
@@ -959,14 +1432,37 @@ class _RegisterApprenantDialogState
             'Grade': draft.grade ?? '—',
             'Nom': draft.nom,
             'Prénoms': draft.prenom,
-            'Téléphone': draft.telephone ?? '—',
-            'Née le': draft.dateNaissance == null
+            'Téléphone': telephoneLisible(draft.telephone),
+            'Né(e) le': draft.dateNaissance == null
                 ? '—'
                 : DateFormat('dd/MM/yyyy').format(draft.dateNaissance!),
             'Lieu de naissance': draft.lieuNaissance ?? '—',
             'E-mail': draft.email ?? '—',
           },
         ),
+        if (_tientUnEtatNominatif) ...[
+          _RecapSection(
+            title: 'Carrière militaire',
+            rows: {
+              'Catégorie': libelleCategorie(draft.categorie) ?? '—',
+              'Code grade DORH': draft.codeGrade?.toString() ?? '—',
+              'N° mécanographique': draft.numeroMecano ?? '—',
+              'Emploi tenu': draft.emploiTenu ?? '—',
+              'Début de service': _jourLu(draft.dateDebutService),
+              'Nomination au grade': _jourLu(draft.dateNomination),
+              'Départ à la retraite': _jourLu(draft.dateRetraite),
+            },
+          ),
+          _RecapSection(
+            title: 'Solde et régie',
+            rows: {
+              'Matricule solde': draft.matriculeSolde ?? '—',
+              'Régie DORH': draft.regieDorh ?? '—',
+              'Régie solde': draft.regieSolde ?? '—',
+              'Observations': draft.observations ?? '—',
+            },
+          ),
+        ],
         _RecapSection(
           title: 'Filiation',
           rows: {
@@ -982,15 +1478,21 @@ class _RegisterApprenantDialogState
           rows: {
             'Contact d\'urgence': draft.urgenceNom ?? '—',
             'Lien de parenté': draft.urgenceLien ?? '—',
-            'Contact(s)': draft.urgenceContact ?? '—',
+            'Contact(s)': telephoneLisible(draft.urgenceContact),
             'Taille': draft.tailleCm != null ? '${draft.tailleCm} cm' : '—',
             'Poids': draft.poidsKg != null ? '${draft.poidsKg} kg' : '—',
             'Groupe sanguin': draft.groupeSanguin ?? '—',
           },
         ),
         _RecapSection(
-          title: 'Formation civile',
+          title: 'Formation',
           rows: {
+            if (_tientUnEtatNominatif) ...{
+              'Diplôme militaire': draft.diplomeMilitaire ?? '—',
+              'Obtenu le': _jourLu(draft.diplomeMilitaireObtenuLe),
+              'Domaine de spécialité': draft.domaine ?? '—',
+              'Diplôme civil': draft.diplomeCivil ?? '—',
+            },
             'Diplôme(s)': draft.diplomes.isEmpty
                 ? '—'
                 : draft.diplomes.join(', '),
@@ -1130,7 +1632,9 @@ class _ContextBanner extends StatelessWidget {
   });
 
   final Division division;
-  final Classe classe;
+
+  /// Nulle pour le personnel : il n'a ni phase ni stage.
+  final Classe? classe;
 
   /// Renseignée pour un élève : c'est la promotion qui l'inscrit, la phase
   /// n'est que celle où il commence.
@@ -1161,8 +1665,10 @@ class _ContextBanner extends StatelessWidget {
               // l'autre.
               promotion != null
                   ? 'Promotion : ${promotion!.intitule} · ${division.nom}'
-                  : '${classe.type == ClasseType.phase ? "Phase" : "Stage"} : '
-                        '${classe.nom} · ${division.nom}',
+                  : classe == null
+                  ? 'Personnel · ${division.nom}'
+                  : '${classe!.type == ClasseType.phase ? "Phase" : "Stage"} : '
+                        '${classe!.nom} · ${division.nom}',
               style: const TextStyle(
                 fontWeight: FontWeight.w700,
                 color: AppColors.blueDeep,
@@ -1226,11 +1732,16 @@ class _DatePickerField extends StatelessWidget {
     required this.label,
     required this.value,
     required this.onChanged,
+    this.lastDate,
   });
 
   final String label;
   final DateTime? value;
   final ValueChanged<DateTime?> onChanged;
+
+  /// Le dernier jour choisissable. Par défaut aujourd'hui — une date de
+  /// naissance ne se prend pas dans l'avenir ; une date d'affectation, si.
+  final DateTime? lastDate;
 
   @override
   Widget build(BuildContext context) {
@@ -1240,7 +1751,7 @@ class _DatePickerField extends StatelessWidget {
           context: context,
           initialDate: value ?? DateTime(2000),
           firstDate: DateTime(1950),
-          lastDate: DateTime.now(),
+          lastDate: lastDate ?? DateTime.now(),
         );
         if (picked != null) onChanged(picked);
       },

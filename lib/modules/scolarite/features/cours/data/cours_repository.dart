@@ -1,6 +1,5 @@
 import 'dart:typed_data';
 
-import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show FileOptions;
 
 import 'package:sig_ensoa/core/reprise.dart';
@@ -8,7 +7,6 @@ import 'package:sig_ensoa/core/session_fraiche.dart';
 import 'package:sig_ensoa/core/supabase_client.dart';
 import '../../../models/cours.dart';
 
-final _dateFmt = DateFormat('yyyy-MM-dd');
 
 const _bucket = 'cours-documents';
 
@@ -59,8 +57,11 @@ class CoursDraft {
       // Un cours ne se rattache à rien : la base le refuserait.
       'cours_id': type == TypeRessource.cours ? null : coursId,
       'description': description,
-      'date_seance': dateSeance == null ? null : _dateFmt.format(dateSeance!),
-      'date_remise': dateRemise == null ? null : _dateFmt.format(dateRemise!),
+      // Les colonnes sont des `timestamptz` depuis le 11/12/2026 : on envoie
+      // l'instant entier, et non plus « aaaa-mm-jj ». Une date sans heure
+      // part à minuit, ce qui est précisément la façon de dire « sans heure ».
+      'date_seance': dateSeance?.toUtc().toIso8601String(),
+      'date_remise': dateRemise?.toUtc().toIso8601String(),
       // Seul un devoir se compose contre la montre.
       'duree_minutes': type == TypeRessource.devoir ? dureeMinutes : null,
     };

@@ -79,6 +79,26 @@ class _NouveauCompteDialogState extends ConsumerState<NouveauCompteDialog> {
 
   Future<void> _valider() async {
     if (!validerFormulaire(context, _formKey) || _poste == null) return;
+
+    // Le poste de la DCL ne demande pas quelle division commander : il n'y en
+    // a qu'une. On la retrouve ici plutôt que de la faire choisir, et sans
+    // elle on n'ouvre rien — un commandant de division sans division ne voit
+    // rien du tout, la RLS le bornant à la sienne.
+    var division = _divisionId;
+    if (_poste == Poste.divisionCommandementLogistique) {
+      division = divisionDeCommandement(
+        ref.read(divisionsProvider).value,
+      )?.id;
+      if (division == null) {
+        setState(
+          () => _erreur =
+              'Division de Commandement et Logistique introuvable : le '
+              "compte n'a pas été ouvert.",
+        );
+        return;
+      }
+    }
+
     setState(() {
       _enCours = true;
       _erreur = null;
@@ -96,13 +116,13 @@ class _NouveauCompteDialogState extends ConsumerState<NouveauCompteDialog> {
             profilPersonnaliseId: _profilPersonnaliseId,
             motDePasse: _motDePasse.text,
             titre: _titre.text.trim().isEmpty ? null : _titre.text.trim(),
-            divisionId: _divisionId,
+            divisionId: division,
             promotionId: _promotionId,
           );
       ref.invalidate(comptesProvider);
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
-      setState(() => _erreur = '$e'.replaceFirst('Exception: ', ''));
+      setState(() => _erreur = messageErreur(e));
     } finally {
       if (mounted) setState(() => _enCours = false);
     }
@@ -117,6 +137,12 @@ class _NouveauCompteDialogState extends ConsumerState<NouveauCompteDialog> {
     final postesOuverts = (postesCreables[monPoste] ?? const <Poste>{})
         .toList();
     final divisions = ref.watch(divisionsProvider);
+
+    // La nature de la division retenue change le nom du poste : commander
+    // une division qui n'instruit personne, c'est tenir le personnel de
+    // l'école, non des élèves.
+    final instruit = divisionInstruit(_divisionId, divisions.value);
+    final titrePropose = titreDUsage(_poste, divisionInstruit: instruit);
 
     return AlertDialog(
       scrollable: true,
@@ -262,7 +288,7 @@ class _NouveauCompteDialogState extends ConsumerState<NouveauCompteDialog> {
                   divisions.when(
                     loading: () => const LinearProgressIndicator(),
                     error: (e, _) => Text(
-                      'Divisions illisibles : $e',
+                      'Divisions illisibles : ${messageErreur(e)}',
                       style: const TextStyle(
                         color: AppColors.danger,
                         fontSize: 12,
@@ -271,11 +297,20 @@ class _NouveauCompteDialogState extends ConsumerState<NouveauCompteDialog> {
                     data: (liste) => DropdownButtonFormField<String>(
                       initialValue: _divisionId,
                       isExpanded: true,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'Division commandée',
-                        helperText:
+                        helperText: switch (instruit) {
+                          // La DCL n'instruit personne : son commandant tient
+                          // le personnel de l'école, et le bureau des
+                          // ressources humaines est tout ce qu'il ouvre.
+                          false =>
+                            "Cette division n'instruit personne : il ne verra "
+                                'que son personnel, et seules les ressources '
+                                'humaines lui seront ouvertes.',
+                          _ =>
                             'Il ne verra que les élèves de cette division.',
-                        helperMaxLines: 2,
+                        },
+                        helperMaxLines: 3,
                       ),
                       items: [
                         for (final d in liste)
@@ -286,6 +321,43 @@ class _NouveauCompteDialogState extends ConsumerState<NouveauCompteDialog> {
                           ? 'Ce poste commande une division : choisissez-la'
                           : null,
                     ),
+                  ),
+                ] else if (_poste ==
+                    Poste.divisionCommandementLogistique) ...[
+                  // Celui-là ne choisit pas sa division : son poste la nomme.
+                  // On la montre quand même — l'administrateur doit voir où
+                  // il envoie le compte, même sans pouvoir s'y tromper.
+                  const SizedBox(height: 16),
+                  divisions.when(
+                    loading: () => const LinearProgressIndicator(),
+                    error: (e, _) => Text(
+                      'Divisions illisibles : ${messageErreur(e)}',
+                      style: const TextStyle(
+                        color: AppColors.danger,
+                        fontSize: 12,
+                      ),
+                    ),
+                    data: (liste) {
+                      final dcl = divisionDeCommandement(liste);
+                      return InputDecorator(
+                        decoration: InputDecoration(
+                          labelText: 'Division commandée',
+                          helperText: dcl == null
+                              ? "Cette division n'existe pas en base : le "
+                                    'compte ne pourra pas être ouvert.'
+                              : "Elle n'instruit personne : il ne verra que "
+                                    "le personnel de l'école, et seules les "
+                                    'ressources humaines lui seront ouvertes.',
+                          helperMaxLines: 3,
+                        ),
+                        child: Text(
+                          dcl?.nom ?? 'Introuvable',
+                          style: TextStyle(
+                            color: dcl == null ? AppColors.danger : null,
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ],
                 const SizedBox(height: 16),
@@ -351,7 +423,7 @@ class _NouveauCompteDialogState extends ConsumerState<NouveauCompteDialog> {
                     helperMaxLines: 2,
                   ),
                 ),
-                if (titreDUsage(_poste) != null) ...[
+                if (titrePropose != null) ...[
                   const SizedBox(height: 8),
                   Align(
                     alignment: Alignment.centerLeft,
@@ -360,9 +432,9 @@ class _NouveauCompteDialogState extends ConsumerState<NouveauCompteDialog> {
                         Icons.military_tech_outlined,
                         size: 16,
                       ),
-                      label: Text(titreDUsage(_poste)!),
+                      label: Text(titrePropose),
                       onPressed: () =>
-                          setState(() => _titre.text = titreDUsage(_poste)!),
+                          setState(() => _titre.text = titrePropose),
                     ),
                   ),
                 ],
