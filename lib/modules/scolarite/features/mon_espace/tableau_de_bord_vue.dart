@@ -92,11 +92,26 @@ class TableauDeBordVue extends ConsumerWidget {
     final permissionsAsync = ref.watch(
       permissionsByApprenantProvider(apprenant.id),
     );
+    final divisionsAsync = ref.watch(divisionsProvider);
+    final classesAsync = ref.watch(classesListProvider);
 
     // Les cours et les compositions font le fond du tableau : sans eux, il n'y
     // a rien à montrer. L'assiduité, elle, se contente d'arriver en retard —
     // les cartes se remplissent quand elle arrive, sans vider l'écran.
-    if (ressourcesAsync.isLoading || compositionsAsync.isLoading) {
+    //
+    // L'IDENTITÉ, ELLE, ENTRE PAR LA PORTE. Les divisions et les classes
+    // attendaient ici le 11/12/2026 : l'écran se dessinait sans elles, puis
+    // la pastille « FCB » SORTAIT quelques dixièmes plus tard et poussait
+    // tout ce qui suit. Ce n'est pas un détail d'affichage — un écran qui
+    // bouge sous le doigt fait rater la ligne qu'on visait. Elles sont deux
+    // listes de référence, courtes et presque toujours déjà en cache :
+    // les attendre ne coûte rien, et l'en-tête paraît entier du premier coup.
+    //
+    // Si vous ajoutez une pastille à l'en-tête, ajoutez son fournisseur ici.
+    if (ressourcesAsync.isLoading ||
+        compositionsAsync.isLoading ||
+        divisionsAsync.isLoading ||
+        classesAsync.isLoading) {
       return const Center(child: CircularProgressIndicator());
     }
     final erreur = ressourcesAsync.error ?? compositionsAsync.error;
@@ -127,7 +142,7 @@ class TableauDeBordVue extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
       children: [
-        _Entete(apprenant: apprenant, avancement: avancement),
+        _Entete(apprenant: apprenant),
         const SizedBox(height: 20),
 
         // La rubrique ne porte QUE des devoirs — décision de l'école du
@@ -226,17 +241,25 @@ class TableauDeBordVue extends ConsumerWidget {
 // L'en-tête : qui je suis, et où j'en suis
 // ---------------------------------------------------------------------------
 
-/// La carte de contraste du tableau de bord.
+/// La carte de contraste du tableau de bord : qui est l'élève, et rien de plus.
 ///
 /// Sombre, pour qu'elle serve d'ancre en haut de l'écran et qu'on reconnaisse
-/// l'application d'un coup d'œil. Elle porte l'anneau des devoirs remis
-/// parce que c'est le seul chiffre qui résume l'ensemble — et son centre
-/// écrit la part en clair, l'anneau seul n'étant pas lisible.
+/// l'application d'un coup d'œil.
+///
+/// CE QU'ELLE PORTAIT ET QUE L'ÉCOLE A RETIRÉ le 11/12/2026 : l'anneau des
+/// devoirs remis, qui écrivait une part en pourcentage, et la phrase
+/// « N copie(s) remise(s) sur M … la correction revient à vos instructeurs ».
+///
+/// Les deux disaient la même chose que « Mes statistiques » plus bas, en
+/// plus gros et plus tôt. Surtout, un pourcentage en tête d'écran se lit
+/// comme une note : c'est le premier chiffre que l'œil rencontre, sur fond
+/// sombre, à côté du nom de l'élève. Qu'il compte des copies et non des
+/// points ne se voit qu'en lisant la légende — et personne ne lit la
+/// légende. **N'y remettez pas de pourcentage.**
 class _Entete extends ConsumerWidget {
-  const _Entete({required this.apprenant, required this.avancement});
+  const _Entete({required this.apprenant});
 
   final Apprenant apprenant;
-  final AvancementEleve avancement;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -245,11 +268,7 @@ class _Entete extends ConsumerWidget {
     final division = divisions
         .where((d) => d.id == apprenant.divisionId)
         .firstOrNull;
-    final classe = classes
-        .where((c) => c.id == apprenant.classeId)
-        .firstOrNull;
-
-    final part = avancement.partRemise;
+    final classe = classes.where((c) => c.id == apprenant.classeId).firstOrNull;
 
     return Container(
       padding: const EdgeInsets.all(18),
@@ -264,75 +283,34 @@ class _Entete extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      salutation(DateTime.now()),
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.blueSoft,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${apprenant.prenom} ${apprenant.nom}'.trim(),
-                      style: const TextStyle(
-                        fontSize: 19,
-                        height: 1.35,
-                        leadingDistribution: TextLeadingDistribution.even,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        if (apprenant.grade != null) _Puce(apprenant.grade!),
-                        if (classe != null) _Puce(classe.nom),
-                        if (division != null) _Puce(division.nom),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              AnneauProgression(
-                part: part,
-                centre: part == null
-                    ? '—'
-                    : '${(part * 100).round()}%',
-                sousCentre: 'remis',
-                teinte: AppColors.blueBright,
-              ),
-            ],
+          Text(
+            salutation(DateTime.now()),
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.blueSoft,
+            ),
           ),
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(AppRadii.control),
+          const SizedBox(height: 4),
+          Text(
+            '${apprenant.prenom} ${apprenant.nom}'.trim(),
+            style: const TextStyle(
+              fontSize: 19,
+              height: 1.35,
+              leadingDistribution: TextLeadingDistribution.even,
+              fontWeight: FontWeight.w800,
+              color: Colors.white,
             ),
-            child: Text(
-              avancement.devoirs == 0
-                  ? 'Aucun devoir n’est encore demandé à votre phase.'
-                  : '${avancement.devoirsRemis} copie(s) remise(s) sur '
-                        '${avancement.devoirs} devoir(s) demandé(s) à votre phase. '
-                        'La correction revient à vos instructeurs.',
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.35,
-                color: Colors.white.withValues(alpha: 0.86),
-              ),
-            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              if (apprenant.grade != null) _Puce(apprenant.grade!),
+              if (classe != null) _Puce(classe.nom),
+              if (division != null) _Puce(division.nom),
+            ],
           ),
         ],
       ),
@@ -586,11 +564,7 @@ class _TraceNiveau extends StatelessWidget {
   final List<PointNiveau> points;
   final Color teinte;
 
-  static const _etiquettes = {
-    1: 'À renforcer',
-    2: 'Acquis',
-    3: 'Point fort',
-  };
+  static const _etiquettes = {1: 'À renforcer', 2: 'Acquis', 3: 'Point fort'};
 
   @override
   Widget build(BuildContext context) {
@@ -627,10 +601,7 @@ class _TraceNiveau extends StatelessWidget {
                   child: Text(
                     mot,
                     textAlign: TextAlign.right,
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: AppColors.inkMuted,
-                    ),
+                    style: TextStyle(fontSize: 10, color: AppColors.inkMuted),
                   ),
                 );
               },
@@ -649,10 +620,7 @@ class _TraceNiveau extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(
                     '${valeur.round()}',
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: AppColors.inkMuted,
-                    ),
+                    style: TextStyle(fontSize: 10, color: AppColors.inkMuted),
                   ),
                 );
               },
@@ -676,13 +644,12 @@ class _TraceNiveau extends StatelessWidget {
             color: teinte,
             dotData: FlDotData(
               show: true,
-              getDotPainter: (spot, part, barre, index) =>
-                  FlDotCirclePainter(
-                    radius: 3.5,
-                    color: teinte,
-                    strokeWidth: 0,
-                    strokeColor: teinte,
-                  ),
+              getDotPainter: (spot, part, barre, index) => FlDotCirclePainter(
+                radius: 3.5,
+                color: teinte,
+                strokeWidth: 0,
+                strokeColor: teinte,
+              ),
             ),
             belowBarData: BarAreaData(
               show: true,
@@ -883,10 +850,7 @@ class _GroupeNiveau extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    StatusChip(
-                      label: niveau.libelle,
-                      level: niveauAlerte,
-                    ),
+                    StatusChip(label: niveau.libelle, level: niveauAlerte),
                   ],
                 ),
               ),

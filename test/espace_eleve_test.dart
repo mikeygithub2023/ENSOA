@@ -664,6 +664,37 @@ void main() {
       expect(find.text('Mes statistiques'), findsOneWidget);
     });
 
+    // La garde contre le retour du pourcentage. L'ecole a retire le
+    // 11/12/2026 l'anneau « 50 % remis » et la phrase « N copie(s)
+    // remise(s)… la correction revient a vos instructeurs ».
+    //
+    // Le pourcentage comptait des copies, pas des points — mais c'etait le
+    // PREMIER chiffre de l'ecran, en gros, sur fond sombre, a cote du nom de
+    // l'eleve. Il se lisait comme une note, et sa legende ne se lisait pas.
+    testWidgets('l’en-tête ne porte aucun pourcentage', (tester) async {
+      await monter(
+        tester,
+        ressources: [
+          ressource('d1', TypeRessource.devoir),
+          ressource('d2', TypeRessource.devoir),
+        ],
+        compositions: [
+          MaComposition(devoirId: 'd1', remisLe: DateTime(2026, 11, 29)),
+        ],
+      );
+
+      final textes = tester
+          .widgetList<Text>(find.byType(Text))
+          .map((t) => t.data ?? '')
+          .join(' | ');
+
+      expect(textes, isNot(contains('%')));
+      expect(textes, isNot(contains('copie(s) remise(s)')));
+      expect(textes, isNot(contains('instructeurs')));
+      // La garde de la garde : l'en-tête doit bien s'être construit.
+      expect(find.text('Yao KOUAME'), findsOneWidget);
+    });
+
     // La garde contre le retour du menu. « Accès direct » doublait la barre
     // du bas ; l'école l'a retiré le 11/12/2026. Ces trois libellés
     // n'appartenaient qu'à lui : s'ils reparaissent sur le tableau de bord,
