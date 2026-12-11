@@ -7,8 +7,11 @@
 # des cadres porte `ci.ensoa.sig_ensoa` —, donc elle s'installe à côté d'elle
 # sans l'écraser, avec son nom et son icône au fond bleu marine.
 #
-# C'EST DESORMAIS LE SEUL APK DU PROJET. La declinaison `cadre` et son script
-# ont ete retires le 10/12/2026 : tablettes et postes passent par la PWA.
+# C'EST LE SEUL APK QUI CONTIENNE L'APPLICATION. La declinaison Flutter
+# `cadre` a ete retiree le 10/12/2026. Les cadres ont un installable, mais
+# d'une autre nature : `outils\apk_cadres.ps1` construit une coquille TWA
+# qui CHARGE la PWA au lieu de l'embarquer. Elle ne peut donc pas porter
+# FLAG_SECURE, et c'est pourquoi ce script-ci existe encore.
 #
 # Ce qu'elle contient : la connexion, le changement du mot de passe
 # provisoire, puis les cinq rubriques de l'élève — Accueil (son tableau de

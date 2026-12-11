@@ -38,6 +38,12 @@ class MainActivity : FlutterActivity() {
      *    navigateur, dans sa propre fenêtre, que ce drapeau n'atteint pas.
      *    C'est pour cela, et pour cela seulement, que l'Espace Élève reste
      *    un APK quand tout le reste de l'école est passé à la PWA.
+     *
+     * ⚠ LES CADRES ONT DE NOUVEAU UN INSTALLABLE depuis le 11/12/2026, et
+     * ce n'est pas un retour en arrière : `android-twa/` est une coquille qui
+     * CHARGE la PWA. Ce fichier-ci ne la concerne en rien — elle ne contient
+     * pas de code Flutter, donc pas de `MainActivity`, donc aucun moyen de
+     * porter ce drapeau. Ne comptez jamais sur elle pour fermer une capture.
      */
     override fun onCreate(savedInstanceState: Bundle?) {
         if (resources.getBoolean(R.bool.ecran_protege)) {

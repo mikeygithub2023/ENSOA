@@ -44,30 +44,82 @@ Trois choix équivalents, tous en HTTPS (obligatoire pour une PWA) :
 - **Android / tablette** : ouvrir l'URL dans Chrome → menu ⋮ → « Installer
   l'application » (ou « Ajouter à l'écran d'accueil » selon la version de
   Chrome). L'icône de l'ENSOA apparaît comme une vraie appli, en paysage et
-  sans barre d'adresse — `web/manifest.json` l'impose. **C'est ainsi que les
-  tablettes de l'école sont équipées.**
+  sans barre d'adresse — `web/manifest.json` l'impose. **C'est la voie la plus
+  simple pour équiper une tablette**, et elle ne demande aucun fichier à
+  transporter. Quand le Chrome de l'appareil ne propose pas l'installation, ou
+  qu'il faut remettre un fichier en main propre, l'APK `SIG ENSOA` ci-dessous
+  fait la même chose.
 - **Windows / poste de travail** : ouvrir l'URL dans Edge ou Chrome → icône
   d'installation dans la barre d'adresse (ou menu → « Installer SIG ENSOA »).
   L'appli s'ouvre dans sa propre fenêtre, sans barre de navigateur.
 
-### La seule APK qui subsiste : l'Espace Élève
+### Les deux installables Android, et ce qui les sépare
 
-Les tablettes de l'école et les postes des cadres passent **tous par la PWA** :
-rien à redistribuer, les mises à jour arrivent seules. Une coquille TWA a
-existé dans `android-twa/` pour emballer la PWA en APK ; elle a été retirée le
-10/12/2026, puisqu'une PWA s'installe déjà depuis Chrome.
+Il y en a deux, et **ils ne sont pas de la même nature**. Confondre les deux
+coûte soit une mise à jour qui n'arrive jamais, soit une protection qui ne
+protège rien.
 
-L'**Espace Élève** fait exception et reste un APK Flutter natif :
+| | **SIG ENSOA** (cadres) | **Espace Élève** |
+|---|---|---|
+| Nature | coquille TWA : elle **charge** la PWA | APK Flutter : il **contient** l'application |
+| Taille | ~3 Mo | ~58 Mo |
+| Identifiant | `ci.ensoa.sig_ensoa` | `ci.ensoa.espace_eleve` |
+| Mise à jour | **seule**, à chaque déploiement | à la main, appareil par appareil |
+| Hors ligne | non : rien à démarrer sans réseau | oui |
+| Exige Chrome | oui, il prête son moteur | non |
+| Captures d'écran | ouvertes (signaler une anomalie) | **fermées** (`FLAG_SECURE`) |
+| Construire | `.\outils\apk_cadres.ps1` | `.\outils\apk_eleves.ps1` |
+
+Les deux portent la **même clé de signature**, `~/.android/debug.keystore`.
+La perdre, c'est ne plus pouvoir mettre à jour un appareil sans le
+désinstaller d'abord — et désinstaller efface la session. **Sauvegardez-la.**
+
+#### SIG ENSOA : un APK qui se comporte comme la PWA
+
+```powershell
+.\outils\apk_cadres.ps1
+```
+
+`android-twa/` est une « Trusted Web Activity » : une coquille qui ouvre
+`https://sig-ensoa.pages.dev` en plein écran, en paysage, sans barre
+d'adresse, sous l'icône et le nom de l'école. Pour le cadre c'est une
+application ; pour le serveur c'est la PWA. C'est le pendant Android de
+`windows-pwa/`, décrit plus bas.
+
+D'où sa qualité principale : **il n'est jamais à redistribuer.** Un correctif
+mis en ligne arrive seul sur les appareils déjà équipés.
+
+⚠ **CE QUI FAIT TENIR LE PLEIN ÉCRAN, ET RIEN D'AUTRE :**
+`web/.well-known/assetlinks.json`, qui porte l'empreinte SHA-256 de la clé de
+signature. Si le site ne la déclare pas, Chrome ouvre la coquille en onglet
+ordinaire, barre d'adresse comprise — l'échec le plus difficile à
+diagnostiquer du projet, parce que **rien n'échoue**. `apk_cadres.ps1` compare
+les deux avant de construire et refuse si elles divergent. Et un 200 sur
+`/.well-known/assetlinks.json` ne prouve pas que le fichier existe : le repli
+SPA de Cloudflare rend `index.html` pour tout chemin inconnu. Vérifiez le
+`Content-Type`.
+
+Il s'installe **par-dessus** l'ancienne application Flutter des cadres — même
+identifiant, même clé — sans désinstallation. La session ouverte sera perdue :
+elle vivait dans l'application Flutter, la coquille lit celle de Chrome. Le
+cadre se reconnecte une fois, et une seule.
+
+Le `versionCode` doit **monter à chaque construction**, et partir au-dessus de
+2002 : les APK Flutter de novembre 2026 ont été construits avec
+`--split-per-abi`, qui ajoute 1000 × l'index de l'architecture, si bien qu'un
+appareil de l'école porte déjà 2001. La coquille part donc de 3001.
+
+#### Espace Élève : le seul APK qui contienne l'application
 
 ```powershell
 .\outils\apk_eleves.ps1
 ```
 
 Sa raison d'être tient en un mot : **`FLAG_SECURE`**, qui ferme la capture
-d'écran pendant qu'un élève compose un QCM. Une PWA ne peut pas le porter — le
-contenu y est dessiné par le navigateur, dans une fenêtre que ce drapeau
-n'atteint pas. C'est le seul cas où le coût d'un APK (se redistribuer à la
-main, téléphone par téléphone) se justifie.
+d'écran pendant qu'un élève compose un QCM. Ni une PWA ni une coquille TWA ne
+peut le porter — le contenu y est dessiné par le navigateur, dans une fenêtre
+que ce drapeau n'atteint pas. C'est le seul cas où le coût d'un APK (se
+redistribuer à la main, téléphone par téléphone) se justifie.
 
 ### Sur les postes Windows : l'application de bureau
 

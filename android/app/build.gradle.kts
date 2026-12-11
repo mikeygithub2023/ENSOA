@@ -40,11 +40,24 @@ android {
     // depuis Chrome et se met à jour seule. Un APK pour eux n'avait plus de
     // destinataire.
     //
-    // Si l'école en redemande un un jour, c'est un bloc `create("cadre")` avec
+    // LES CADRES ONT DE NOUVEAU UN INSTALLABLE depuis le 11/12/2026, et il ne
+    // passe pas par ce fichier : `android-twa/` est une coquille Android qui
+    // CHARGE la PWA au lieu de l'embarquer, construite par
+    // `outils/apk_cadres.ps1`. Elle porte `ci.ensoa.sig_ensoa`.
+    //
+    // ⚠ CONSÉQUENCE POUR QUI VOUDRAIT RECRÉER UNE DÉCLINAISON `cadre` ICI :
+    // cet identifiant est DÉJÀ PRIS par la coquille. Deux APK qui le portent
+    // s'écrasent l'un l'autre — installer l'un désinstalle l'autre —, et
+    // comme ils ne sont pas signés différemment, Android ne s'y opposera
+    // même pas. Il faut donc trancher : ou la coquille, ou une déclinaison
+    // native, pas les deux sous le même nom.
+    //
+    // Si l'école tranche pour le natif, c'est un bloc `create("cadre")` avec
     // `applicationId = "ci.ensoa.sig_ensoa"`, plus un
     // `src/cadre/res/values/declinaison.xml` déclarant les MÊMES noms de
     // ressources que celui de l'élève — `app_label` et `ecran_protege` —,
-    // sans quoi la construction échoue sur une ressource introuvable.
+    // sans quoi la construction échoue sur une ressource introuvable. Et il
+    // faut retirer `android-twa/` dans le même geste.
     // ⚠ Cet identifiant est celui des applications posées sur le terrain : le
     // changer en ferait une nouvelle application, dont la mise à jour ne se
     // ferait pas et dont les anciennes données resteraient inaccessibles.
