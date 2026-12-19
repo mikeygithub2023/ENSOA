@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:sig_ensoa/core/supabase_client.dart';
 import '../../../models/apprenant.dart';
+import '../../../models/diplome_personnel.dart';
 
 const _photoBucket = 'apprenant-photos';
 
@@ -59,9 +60,11 @@ class ApprenantDraft {
     this.regieSolde,
     this.matriculeSolde,
     this.unite,
+    this.dateArriveeUnite,
     this.nouvelAffecte = false,
     this.observations,
     this.diplomes = const [],
+    this.diplomesPersonnel,
     this.photoBytes,
     this.photoFileName,
     this.removePhoto = false,
@@ -135,12 +138,20 @@ class ApprenantDraft {
   /// L'unité d'appartenance : ENSOA, ou celle d'un militaire reversé.
   final String? unite;
 
+  /// Le jour de l'arrivée dans l'unité, d'où se déduit la durée en unité.
+  final DateTime? dateArriveeUnite;
+
   /// Vrai pour un NOUVEL AFFECTÉ : la fiche s'ouvre avec le titre, et
   /// le mouvement d'affectation s'inscrit dans la foulée.
   final bool nouvelAffecte;
   final String? observations;
 
   final List<String> diplomes;
+
+  /// Les diplômes militaires et civils d'un membre du personnel, autant
+  /// qu'il en a (`scolarite.diplomes_personnel`). Nul quand la boîte ne les
+  /// tient pas — fiche d'élève ou de stagiaire — : rien n'est alors réécrit.
+  final List<DiplomePersonnel>? diplomesPersonnel;
 
   /// Photo choisie mais pas encore envoyée — présente uniquement le temps
   /// de l'enregistrement.
@@ -204,6 +215,7 @@ class ApprenantDraft {
       'regie_solde': regieSolde,
       'matricule_solde': matriculeSolde,
       'unite': unite,
+      'date_arrivee_unite': _jour(dateArriveeUnite),
       'observations': observations,
     };
   }
@@ -267,32 +279,29 @@ class ApprenantDraft {
     'regie_solde',
     'matricule_solde',
     'observations',
+    // --- L'affectation, ouverte à la saisie le 19 décembre 2026 -----------
+    // L'école l'a demandé : « que toutes les colonnes apparaissent sur la
+    // fiche et que leur modification soit possible ». Un mouvement reste la
+    // façon de dire qu'un militaire change d'unité ou de service — il dit
+    // quand et par quel texte —, mais une donnée mal reçue de la DORH se
+    // corrige désormais sur la fiche. Même condition que le reste de l'état
+    // nominatif : la boîte les PRÉREMPLIT toujours.
+    'position_statutaire',
+    'service_affectation',
+    'unite',
+    'date_arrivee_unite',
   };
 
   /// Les colonnes qu'aucun formulaire de fiche ne remplit.
   ///
   /// Elles ont une autre source que la saisie, et la boîte « Modifier » n'en
   /// sait rien : elle ne doit donc rien en dire. Y figurent :
-  ///   · la position statutaire, le service et l'unité, que les mouvements
-  ///     du personnel écrivent par un déclencheur ;
   ///   · `nouvel_affecte`, qui se donne à l'ouverture de la fiche et
   ///     s'éteint par [ApprenantsRepository.marquerAncienPersonnel] — un
   ///     titre ne se retire pas en corrigeant un téléphone ;
   ///   · `contact`, vestige qu'aucun écran ne remplit plus : ce que la base
   ///     en garde encore n'a pas à être effacé par une modification.
-  static const colonnesDeCarriere = <String>{
-    // La position statutaire, le service et l'unité suivent les MOUVEMENTS
-    // du personnel — affectation, mise à disposition, reversement — et un
-    // déclencheur serveur les écrit. Les faire saisir à la main laisserait
-    // la fiche contredire son journal, et le mouvement suivant écraserait
-    // la saisie sans prévenir. On les change en inscrivant un mouvement,
-    // qui dit aussi quand et par quel texte.
-    'position_statutaire',
-    'service_affectation',
-    'unite',
-    'nouvel_affecte',
-    'contact',
-  };
+  static const colonnesDeCarriere = <String>{'nouvel_affecte', 'contact'};
 
   /// Ce qu'une MODIFICATION de fiche écrit : les seules colonnes que le
   /// formulaire tient.
@@ -439,6 +448,7 @@ class ApprenantsRepository {
     final apprenantId = inserted['id'] as String;
     await _applyPhoto(apprenantId, draft);
     await _replaceDiplomes(apprenantId, draft.diplomes);
+    await _remplacerDiplomesPersonnel(apprenantId, draft.diplomesPersonnel);
     return apprenantId;
   }
 
@@ -456,10 +466,9 @@ class ApprenantsRepository {
   }
 
   /// Modifie une fiche sans toucher à ce que le formulaire ne tient pas :
-  /// l'écriture est limitée aux colonnes de la fiche signalétique
-  /// ([ApprenantDraft.toUpdateJson]). Ce que le formulaire ne tient pas —
-  /// position statutaire, service, unité — reste en place : cela vient des
-  /// mouvements du personnel, pas d'ici.
+  /// l'écriture est limitée aux colonnes de la fiche signalétique et de
+  /// l'état nominatif ([ApprenantDraft.toUpdateJson]). Le titre de nouvel
+  /// affecté reste en place.
   Future<void> updateApprenant(String apprenantId, ApprenantDraft draft) async {
     await scolarite
         .from('apprenants')
@@ -467,6 +476,40 @@ class ApprenantsRepository {
         .eq('id', apprenantId);
     await _applyPhoto(apprenantId, draft);
     await _replaceDiplomes(apprenantId, draft.diplomes);
+    await _remplacerDiplomesPersonnel(apprenantId, draft.diplomesPersonnel);
+  }
+
+  /// Les diplômes militaires et civils d'un membre du personnel, les plus
+  /// récents d'abord.
+  Future<List<DiplomePersonnel>> fetchDiplomesPersonnel(
+    String apprenantId,
+  ) async {
+    final rows = await scolarite
+        .from('diplomes_personnel')
+        .select()
+        .eq('apprenant_id', apprenantId)
+        .order('obtenu_le', ascending: false, nullsFirst: false)
+        .order('created_at', ascending: true);
+    return rows.map(DiplomePersonnel.fromJson).toList();
+  }
+
+  /// Récrit la liste entière : plus simple et plus sûr que de rapprocher
+  /// ligne à ligne ce que l'agent a modifié, ajouté ou retiré. Un `null`
+  /// laisse la liste en place.
+  Future<void> _remplacerDiplomesPersonnel(
+    String apprenantId,
+    List<DiplomePersonnel>? diplomes,
+  ) async {
+    if (diplomes == null) return;
+    await scolarite
+        .from('diplomes_personnel')
+        .delete()
+        .eq('apprenant_id', apprenantId);
+    final retenus = diplomesAEnregistrer(diplomes);
+    if (retenus.isEmpty) return;
+    await scolarite.from('diplomes_personnel').insert([
+      for (final d in retenus) d.toInsertJson(apprenantId),
+    ]);
   }
 
   /// Suppression directe — réservée à l'administrateur par la RLS. Sert

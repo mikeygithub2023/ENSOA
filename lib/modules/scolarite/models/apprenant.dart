@@ -34,6 +34,26 @@ int? ageEnAnnees(DateTime? naissance, {DateTime? le}) {
   return ans < 0 ? null : ans;
 }
 
+/// La « durée en unité » de l'état nominatif : « 3 ans 2 mois » depuis
+/// [arrivee], au jour [le] (aujourd'hui par défaut).
+///
+/// Le classeur de la DORH la calcule à l'ouverture (DATEDIF … TODAY()) ; la
+/// base range la date d'arrivée, et la durée se recalcule ici — rangée, elle
+/// serait fausse le mois suivant. Nulle sans date, ou pour une arrivée à
+/// venir.
+String? dureeEnUnite(DateTime? arrivee, {DateTime? le}) {
+  if (arrivee == null) return null;
+  final jour = le ?? DateTime.now();
+  var mois = (jour.year - arrivee.year) * 12 + (jour.month - arrivee.month);
+  if (jour.day < arrivee.day) mois -= 1;
+  if (mois < 0) return null;
+  final ans = mois ~/ 12;
+  final reste = mois % 12;
+  final partAns = ans == 0 ? null : (ans == 1 ? '1 an' : '$ans ans');
+  final partMois = reste == 0 && ans > 0 ? null : '$reste mois';
+  return [?partAns, ?partMois].join(' ');
+}
+
 /// La catégorie DORH, écrite en toutes lettres.
 ///
 /// L'état nominatif la tient en trois lettres — OFF, SOF, MDR. Sur une fiche
@@ -124,6 +144,7 @@ class Apprenant {
     this.dateRetraite,
     this.positionStatutaire,
     this.unite,
+    this.dateArriveeUnite,
     this.nouvelAffecte = false,
     this.serviceAffectation,
     this.emploiTenu,
@@ -222,6 +243,10 @@ class Apprenant {
   /// ou l'unité d'accueil d'un militaire reversé.
   final String? unite;
 
+  /// Le jour où il est arrivé dans son unité ; la « durée en unité » de
+  /// l'état nominatif s'en déduit ([dureeEnUnite]).
+  final DateTime? dateArriveeUnite;
+
   /// Vrai tant que ce militaire porte le titre de NOUVEL AFFECTÉ : il vient
   /// d'arriver et n'a pas encore été fondu dans le personnel de l'école.
   ///
@@ -276,6 +301,7 @@ class Apprenant {
       dateRetraite != null ||
       positionStatutaire != null ||
       unite != null ||
+      dateArriveeUnite != null ||
       serviceAffectation != null ||
       emploiTenu != null ||
       diplomeMilitaire != null ||
@@ -381,6 +407,7 @@ class Apprenant {
       dateRetraite: _jour(json['date_retraite']),
       positionStatutaire: json['position_statutaire'] as String?,
       unite: json['unite'] as String?,
+      dateArriveeUnite: _jour(json['date_arrivee_unite']),
       nouvelAffecte: json['nouvel_affecte'] as bool? ?? false,
       serviceAffectation: json['service_affectation'] as String?,
       emploiTenu: json['emploi_tenu'] as String?,

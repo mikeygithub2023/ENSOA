@@ -13,6 +13,7 @@ import '../../models/classe.dart';
 import '../../models/consultation_medicale.dart';
 import '../../models/controle.dart';
 import '../../models/decoration.dart';
+import '../../models/diplome_personnel.dart';
 import '../../models/division.dart';
 import '../../models/local_disciplinaire.dart';
 import '../../models/matiere.dart';
@@ -209,6 +210,11 @@ class ApprenantDetailView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final diplomesAsync = ref.watch(apprenantDiplomesProvider(apprenant.id));
+    // Les diplômes militaires et civils, autant qu'il en a — seulement pour
+    // une fiche qui tient un état nominatif.
+    final diplomesPersonnel = apprenant.aUnEtatNominatif
+        ? ref.watch(diplomesPersonnelProvider(apprenant.id))
+        : null;
     final permissionsAsync = ref.watch(
       permissionsByApprenantProvider(apprenant.id),
     );
@@ -419,7 +425,9 @@ class ApprenantDetailView extends ConsumerWidget {
                                   children: [
                                     _InfoRow(
                                       label: 'Téléphone',
-                                      value: telephoneLisible(apprenant.telephone),
+                                      value: telephoneLisible(
+                                        apprenant.telephone,
+                                      ),
                                     ),
                                     _InfoRow(
                                       label: 'Sexe',
@@ -484,6 +492,18 @@ class ApprenantDetailView extends ConsumerWidget {
                             _InfoRow(
                               label: 'Emploi tenu',
                               value: apprenant.emploiTenu ?? '—',
+                            ),
+                            _InfoRow(
+                              label: 'Arrivée dans l\'unité',
+                              value: _dateCourte(apprenant.dateArriveeUnite),
+                            ),
+                            // La colonne DUREE EN UNITE, recalculée à
+                            // l'ouverture comme l'âge.
+                            _InfoRow(
+                              label: 'Durée en unité',
+                              value:
+                                  dureeEnUnite(apprenant.dateArriveeUnite) ??
+                                  '—',
                             ),
                           ],
                         ),
@@ -621,15 +641,10 @@ class ApprenantDetailView extends ConsumerWidget {
                           children: [
                             const SectionHeader(title: 'Formation militaire'),
                             const SizedBox(height: 16),
-                            _InfoRow(
-                              label: 'Diplôme militaire',
-                              value: apprenant.diplomeMilitaire ?? '—',
-                            ),
-                            _InfoRow(
-                              label: 'Obtenu le',
-                              value: _dateCourte(
-                                apprenant.diplomeMilitaireObtenuLe,
-                              ),
+                            _ListeDeDiplomes(
+                              diplomes: diplomesPersonnel,
+                              nature: NatureDiplome.militaire,
+                              libelle: 'Diplôme militaire',
                             ),
                             _InfoRow(
                               label: 'Domaine de spécialité',
@@ -680,13 +695,22 @@ class ApprenantDetailView extends ConsumerWidget {
                 children: [
                   const SectionHeader(title: 'Formation civile'),
                   const SizedBox(height: 16),
+                  if (diplomesPersonnel != null) ...[
+                    _ListeDeDiplomes(
+                      diplomes: diplomesPersonnel,
+                      nature: NatureDiplome.civil,
+                      libelle: 'Diplôme civil',
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                   diplomesAsync.when(
                     // Sans pastille, la carte annonçait « Aucun diplôme
                     // renseigné » — au-dessus d'une ligne qui en nommait un.
                     // Le message ne paraît plus que si rien n'est renseigné
                     // nulle part ; autrement les lignes parlent seules.
                     data: (diplomes) => diplomes.isEmpty
-                        ? (apprenant.aUneFormationCivile
+                        ? (apprenant.aUneFormationCivile ||
+                                  diplomesPersonnel != null
                               ? const SizedBox.shrink()
                               : const Text(
                                   'Aucun diplôme renseigné.',
@@ -711,11 +735,6 @@ class ApprenantDetailView extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  if (apprenant.aUnEtatNominatif)
-                    _InfoRow(
-                      label: 'Diplôme civil',
-                      value: apprenant.diplomeCivil ?? '—',
-                    ),
                   _InfoRow(
                     label: 'Qualification',
                     value: apprenant.qualification ?? '—',
@@ -730,7 +749,10 @@ class ApprenantDetailView extends ConsumerWidget {
           ),
           // La colonne OBS de l'état nominatif. Elle est vide neuf fois sur
           // dix : une carte qui ne dirait rien ne mérite pas sa place.
-          if ((apprenant.observations ?? '').trim().isNotEmpty) ...[
+          // Sur une fiche de personnel, elle paraît toujours : l'école veut
+          // voir chaque colonne de l'état, même vide.
+          if (apprenant.aUnEtatNominatif ||
+              (apprenant.observations ?? '').trim().isNotEmpty) ...[
             const SizedBox(height: 20),
             Card(
               child: Padding(
@@ -740,7 +762,11 @@ class ApprenantDetailView extends ConsumerWidget {
                   children: [
                     const SectionHeader(title: 'Observations'),
                     const SizedBox(height: 16),
-                    Text(apprenant.observations!.trim()),
+                    Text(
+                      (apprenant.observations ?? '').trim().isEmpty
+                          ? '—'
+                          : apprenant.observations!.trim(),
+                    ),
                   ],
                 ),
               ),
@@ -907,10 +933,7 @@ class ApprenantDetailView extends ConsumerWidget {
               style: TextStyle(color: AppColors.inkMuted),
             ),
             const SizedBox(height: 12),
-            AppreciationsSection(
-              apprenant: apprenant,
-              peutEcrire: showActions,
-            ),
+            AppreciationsSection(apprenant: apprenant, peutEcrire: showActions),
           ],
           if (classe != null) ...[
             const SizedBox(height: 20),
@@ -1010,6 +1033,52 @@ class _PhotoField extends StatelessWidget {
                 ],
               ),
             ),
+    );
+  }
+}
+
+/// Les diplômes d'une nature, un par ligne avec sa date d'obtention.
+class _ListeDeDiplomes extends StatelessWidget {
+  const _ListeDeDiplomes({
+    required this.diplomes,
+    required this.nature,
+    required this.libelle,
+  });
+
+  final AsyncValue<List<DiplomePersonnel>>? diplomes;
+  final NatureDiplome nature;
+  final String libelle;
+
+  @override
+  Widget build(BuildContext context) {
+    final etat = diplomes;
+    if (etat == null) return const SizedBox.shrink();
+    return etat.when(
+      loading: () => const SizedBox(
+        height: 20,
+        width: 20,
+        child: CircularProgressIndicator(strokeWidth: 2),
+      ),
+      error: (_, _) => _InfoRow(label: libelle, value: '—'),
+      data: (tous) {
+        final liste = diplomesDeNature(tous, nature);
+        if (liste.isEmpty) return _InfoRow(label: libelle, value: '—');
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var i = 0; i < liste.length; i++)
+              _InfoRow(
+                label: i == 0
+                    ? (liste.length > 1 ? '${libelle}s' : libelle)
+                    : '',
+                value: liste[i].obtenuLe == null
+                    ? liste[i].intitule
+                    : '${liste[i].intitule} — obtenu le '
+                          '${_dateCourte(liste[i].obtenuLe)}',
+              ),
+          ],
+        );
+      },
     );
   }
 }

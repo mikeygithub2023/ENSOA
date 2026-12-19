@@ -21,10 +21,12 @@
 // d'un stagiaire porteur d'un état nominatif le viderait, par la porte même
 // qu'on avait fermée.
 //
-// CE QUI RESTE HORS DE PORTÉE. La position statutaire, le service
-// d'affectation et l'unité : ils suivent les mouvements du personnel, qu'un
-// déclencheur serveur reporte. Les saisir laisserait la fiche contredire son
-// journal.
+// L'AFFECTATION, OUVERTE LE 19 DÉCEMBRE 2026. La position statutaire, le
+// service, l'unité et la date d'arrivée dans l'unité se saisissent aussi :
+// l'école veut corriger chaque colonne de l'état sur la fiche. Ils suivent
+// la même règle — préremplis, et réécrits à l'identique quand personne n'y
+// touche. Les diplômes, militaires et civils, sont une liste : la boîte la
+// relit et la renvoie entière.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,6 +36,7 @@ import 'package:sig_ensoa/modules/scolarite/features/apprenants/providers/appren
 import 'package:sig_ensoa/modules/scolarite/features/apprenants/register_apprenant_dialog.dart';
 import 'package:sig_ensoa/modules/scolarite/models/apprenant.dart';
 import 'package:sig_ensoa/modules/scolarite/models/classe.dart';
+import 'package:sig_ensoa/modules/scolarite/models/diplome_personnel.dart';
 import 'package:sig_ensoa/modules/scolarite/models/division.dart';
 
 const _commandement = Division(
@@ -74,11 +77,33 @@ const _etatNominatif = <String, dynamic>{
   'regie_solde': 'SOLDE ABIDJAN',
   'matricule_solde': '555444',
   'observations': 'Mis en route le 12/01/2026',
-  // --- Ce que les mouvements du personnel écrivent, et la boîte jamais ---
+  // --- Ce que les mouvements écrivent, et que la boîte corrige ----------
   'position_statutaire': 'PERSONNEL AU SERVICE',
   'service_affectation': 'ENSOA/BRH',
   'unite': 'ENSOA',
+  'date_arrivee_unite': '2023-09-01',
 };
+
+/// Ses diplômes, tels que la base les rend.
+final _sesDiplomes = [
+  DiplomePersonnel(
+    id: 'dp1',
+    nature: NatureDiplome.militaire,
+    intitule: 'BMS1',
+    obtenuLe: DateTime(2020, 7, 1),
+  ),
+  DiplomePersonnel(
+    id: 'dp2',
+    nature: NatureDiplome.militaire,
+    intitule: 'CM1',
+    obtenuLe: DateTime(2015, 6, 30),
+  ),
+  const DiplomePersonnel(
+    id: 'dp3',
+    nature: NatureDiplome.civil,
+    intitule: 'BAC A2',
+  ),
+];
 
 /// Un adjudant de l'école : sa carrière est renseignée de bout en bout.
 final _adjudant = Apprenant.fromJson({
@@ -121,6 +146,11 @@ class _DepotTemoin extends ApprenantsRepository {
 
   @override
   Future<List<String>> fetchDiplomes(String apprenantId) async => const [];
+
+  @override
+  Future<List<DiplomePersonnel>> fetchDiplomesPersonnel(
+    String apprenantId,
+  ) async => _sesDiplomes;
 
   @override
   Future<void> updateApprenant(String apprenantId, ApprenantDraft draft) async {
@@ -211,6 +241,10 @@ void _carriereIntacte(Map<String, dynamic> envoye) {
   expect(envoye['regie_solde'], 'SOLDE ABIDJAN');
   expect(envoye['matricule_solde'], '555444');
   expect(envoye['observations'], 'Mis en route le 12/01/2026');
+  expect(envoye['position_statutaire'], 'PERSONNEL AU SERVICE');
+  expect(envoye['service_affectation'], 'ENSOA/BRH');
+  expect(envoye['unite'], 'ENSOA');
+  expect(envoye['date_arrivee_unite'], '2023-09-01');
 }
 
 void main() {
@@ -224,15 +258,13 @@ void main() {
       _carriereIntacte(_ceQuiPartEnBase(depot.modification!));
     });
 
-    testWidgets('ne touche pas à ce que les mouvements tiennent', (
-      tester,
-    ) async {
+    testWidgets('ne touche pas à ce qu\'elle ne tient pas', (tester) async {
       final depot = await _modifierLaFiche(tester);
       final envoye = _ceQuiPartEnBase(depot.modification!);
 
-      // Position statutaire, service, unité, titre de nouvel affecté : la
-      // boîte n'en sait rien, elle n'a donc rien à en dire. Les laisser
-      // passer à `null` est ce qui effaçait la carrière.
+      // Titre de nouvel affecté, vieux contact : la boîte n'en sait rien,
+      // elle n'a donc rien à en dire. Les laisser passer à `null` est ce qui
+      // effaçait la carrière.
       for (final colonne in ApprenantDraft.colonnesDeCarriere) {
         expect(
           envoye.containsKey(colonne),
@@ -291,8 +323,71 @@ void main() {
         },
       );
 
-      expect(_ceQuiPartEnBase(depot.modification!)['emploi_tenu'],
-          'CHEF DE GROUPE');
+      expect(
+        _ceQuiPartEnBase(depot.modification!)['emploi_tenu'],
+        'CHEF DE GROUPE',
+      );
+    });
+
+    testWidgets('corrige l\'unité et le service', (tester) async {
+      // Ouverts à la saisie le 19 décembre 2026 : « que toutes les colonnes
+      // apparaissent sur la fiche et que leur modification soit possible ».
+      final depot = await _modifierLaFiche(
+        tester,
+        surLaPremiereEtape: (tester) async {
+          await tester.tap(find.text('Suivant'));
+          await tester.pumpAndSettle();
+          await tester.enterText(
+            find.widgetWithText(TextFormField, 'ENSOA/BRH'),
+            'ccas/ensoa',
+          );
+          await tester.pump();
+        },
+      );
+      final envoye = _ceQuiPartEnBase(depot.modification!);
+      expect(envoye['service_affectation'], 'CCAS/ENSOA');
+      expect(envoye['unite'], 'ENSOA');
+    });
+
+    testWidgets('renvoie tous ses diplômes, militaires et civils', (
+      tester,
+    ) async {
+      final depot = await _modifierLaFiche(tester);
+      final diplomes = depot.modification!.diplomesPersonnel;
+      expect(diplomes, isNotNull);
+      expect(
+        [for (final d in diplomes!) d.intitule],
+        ['BMS1', 'CM1', 'BAC A2'],
+      );
+      expect(diplomes[1].obtenuLe, DateTime(2015, 6, 30));
+      expect(diplomes[2].nature, NatureDiplome.civil);
+    });
+
+    testWidgets('ajoute un second diplôme civil', (tester) async {
+      final depot = await _modifierLaFiche(
+        tester,
+        surLaPremiereEtape: (tester) async {
+          // Jusqu'à l'étape Formation.
+          while (find.text('Ajouter un diplôme civil').evaluate().isEmpty) {
+            await tester.tap(find.text('Suivant'));
+            await tester.pumpAndSettle();
+          }
+          await tester.ensureVisible(find.text('Ajouter un diplôme civil'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Ajouter un diplôme civil'));
+          await tester.pumpAndSettle();
+          await tester.enterText(
+            find.widgetWithText(TextFormField, 'Diplôme civil').last,
+            'LICENCE DROIT',
+          );
+          await tester.pump();
+        },
+      );
+      final civils = [
+        for (final d in depot.modification!.diplomesPersonnel!)
+          if (d.nature == NatureDiplome.civil) d.intitule,
+      ];
+      expect(civils, ['BAC A2', 'LICENCE DROIT']);
     });
   });
 
@@ -362,14 +457,14 @@ void main() {
         isEmpty,
         reason: 'une colonne ne peut pas être des deux côtés',
       );
-      // Les trois que les mouvements écrivent ne doivent jamais passer du
-      // côté de la fiche : la saisie et le journal se contrediraient.
+      // L'affectation se corrige sur la fiche depuis le 19 décembre 2026.
       expect(
-        ApprenantDraft.colonnesDeCarriere,
+        ApprenantDraft.colonnesDeLaFiche,
         containsAll(<String>[
           'position_statutaire',
           'service_affectation',
           'unite',
+          'date_arrivee_unite',
         ]),
       );
     });

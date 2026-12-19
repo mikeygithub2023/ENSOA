@@ -15,6 +15,7 @@ import 'package:sig_ensoa/core/theme.dart' hide AlertLevel, AlertLevelColor;
 import '../../models/apprenant.dart';
 import '../../models/classe.dart';
 import '../../models/diplome.dart';
+import '../../models/diplome_personnel.dart';
 import '../../models/division.dart';
 import '../../models/promotion.dart';
 import '../../models/section.dart';
@@ -163,6 +164,24 @@ class _RegisterApprenantDialogState
   DateTime? _dateNomination;
   DateTime? _dateRetraite;
   DateTime? _diplomeMilitaireObtenuLe;
+
+  // --- L'affectation : unité, position, service, arrivée dans l'unité ------
+  // Ouverte à la saisie le 19 décembre 2026, à la demande de l'école. Un
+  // mouvement reste la façon de dire un changement réel ; ces champs
+  // corrigent une donnée mal reçue.
+  final _uniteCtrl = TextEditingController();
+  final _positionCtrl = TextEditingController();
+  final _serviceFicheCtrl = TextEditingController();
+  DateTime? _dateArriveeUnite;
+
+  /// Les diplômes militaires et civils du personnel, autant qu'il en a.
+  final List<_DiplomeSaisi> _diplomesPersonnel = [];
+
+  /// Vrai quand la liste a été lue en base (ou qu'il n'y avait rien à lire,
+  /// pour une fiche neuve). Tant qu'elle ne l'est pas, le brouillon ne dit
+  /// rien des diplômes : récrire une liste qu'on n'a pas lue l'effacerait.
+  bool _diplomesPersonnelLus = false;
+  int _prochaineCleDiplome = 0;
 
   // --- Ce qui n'existe que pour un nouvel affecté ---------------------------
   final _serviceCtrl = TextEditingController();
@@ -325,11 +344,33 @@ class _RegisterApprenantDialogState
     _regieDorhCtrl.text = existing.regieDorh ?? '';
     _regieSoldeCtrl.text = existing.regieSolde ?? '';
     _observationsCtrl.text = existing.observations ?? '';
+    _uniteCtrl.text = existing.unite ?? '';
+    _positionCtrl.text = existing.positionStatutaire ?? '';
+    _serviceFicheCtrl.text = existing.serviceAffectation ?? '';
+    _dateArriveeUnite = existing.dateArriveeUnite;
     _dateNaissance = existing.dateNaissance;
     _situationMatrimoniale = existing.situationMatrimoniale;
     _sexe = existing.sexe;
     _statut = existing.statut;
     _groupeSanguin = existing.groupeSanguin;
+
+    if (_tientUnEtatNominatif) {
+      ref
+          .read(apprenantsRepositoryProvider)
+          .fetchDiplomesPersonnel(existing.id)
+          .then((diplomes) {
+            if (!mounted) return;
+            setState(() {
+              _diplomesPersonnel
+                ..clear()
+                ..addAll(diplomes.map(_saisir));
+              _diplomesPersonnelLus = true;
+            });
+          })
+          // Liste illisible : on la laisse en place plutôt que de risquer de
+          // l'effacer — le brouillon n'en dira rien.
+          .catchError((Object _) {});
+    }
 
     ref.read(apprenantsRepositoryProvider).fetchDiplomes(existing.id).then((
       diplomes,
@@ -439,6 +480,9 @@ class _RegisterApprenantDialogState
       _regieDorhCtrl,
       _regieSoldeCtrl,
       _observationsCtrl,
+      _uniteCtrl,
+      _positionCtrl,
+      _serviceFicheCtrl,
       _serviceCtrl,
       _referenceCtrl,
       _observationAffectationCtrl,
@@ -643,10 +687,33 @@ class _RegisterApprenantDialogState
       nouvelAffecte: _isEditing
           ? (widget.existing?.nouvelAffecte ?? false)
           : widget.nouvelAffecte,
-      serviceAffectation: widget.nouvelAffecte
+      // Un nouvel affecté reçoit son service, sa position et son unité du
+      // mouvement d'affectation inscrit dans la foulée ; toute autre fiche
+      // les tient de la saisie (préremplie en modification).
+      serviceAffectation: _ouvreUnNouvelAffecte
           ? _emptyToNull(_serviceCtrl.text)?.toUpperCase()
-          : null,
+          : _emptyToNull(_serviceFicheCtrl.text)?.toUpperCase(),
+      positionStatutaire: _ouvreUnNouvelAffecte
+          ? null
+          : _emptyToNull(_positionCtrl.text)?.toUpperCase(),
+      unite: _ouvreUnNouvelAffecte
+          ? null
+          : _emptyToNull(_uniteCtrl.text)?.toUpperCase(),
+      dateArriveeUnite: _ouvreUnNouvelAffecte
+          ? _dateAffectation
+          : _dateArriveeUnite,
       diplomes: _selectedDiplomes.toList(),
+      diplomesPersonnel:
+          _tientUnEtatNominatif && (!_isEditing || _diplomesPersonnelLus)
+          ? [
+              for (final d in _diplomesPersonnel)
+                DiplomePersonnel(
+                  nature: d.nature,
+                  intitule: d.intitule,
+                  obtenuLe: d.obtenuLe,
+                ),
+            ]
+          : null,
       photoBytes: _photoBytes,
       photoFileName: _photoName,
       removePhoto: _photoRemoved,
@@ -693,6 +760,7 @@ class _RegisterApprenantDialogState
       ref.invalidate(apprenantsListProvider);
       if (_isEditing) {
         ref.invalidate(apprenantByIdProvider(widget.existing!.id));
+        ref.invalidate(diplomesPersonnelProvider(widget.existing!.id));
       }
       if (!mounted) return;
       Navigator.of(context).pop();
@@ -1198,21 +1266,7 @@ class _RegisterApprenantDialogState
           children: [
             if (_tientUnEtatNominatif) ...[
               const _SubSectionLabel('Formation militaire'),
-              _FieldRow([
-                TextFormField(
-                  controller: _diplomeMilitaireCtrl,
-                  textCapitalization: TextCapitalization.characters,
-                  decoration: const InputDecoration(
-                    labelText: 'Diplôme militaire',
-                  ),
-                ),
-                _DatePickerField(
-                  label: 'Obtenu le',
-                  value: _diplomeMilitaireObtenuLe,
-                  onChanged: (date) =>
-                      setState(() => _diplomeMilitaireObtenuLe = date),
-                ),
-              ]),
+              ..._lignesDeDiplomes(NatureDiplome.militaire),
               _FieldRow([
                 TextFormField(
                   controller: _domaineCtrl,
@@ -1224,41 +1278,38 @@ class _RegisterApprenantDialogState
               ]),
               const SizedBox(height: 20),
               const _SubSectionLabel('Formation civile'),
-              _FieldRow([
-                TextFormField(
-                  controller: _diplomeCivilCtrl,
-                  textCapitalization: TextCapitalization.characters,
-                  decoration: const InputDecoration(labelText: 'Diplôme civil'),
-                ),
-              ]),
+              ..._lignesDeDiplomes(NatureDiplome.civil),
               const SizedBox(height: 8),
-            ],
-            const _SubSectionLabel('Diplôme(s)'),
-            if (_selectedDiplomes.isEmpty)
-              const Text(
-                'Aucun diplôme sélectionné.',
-                style: TextStyle(color: AppColors.inkMuted, fontSize: 13),
-              )
-            else
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final d in _selectedDiplomes)
-                    InputChip(
-                      label: Text(d),
-                      onDeleted: () =>
-                          setState(() => _selectedDiplomes.remove(d)),
-                    ),
-                ],
+            ] else ...[
+              // L'élève et le stagiaire gardent les pastilles du catalogue ;
+              // le personnel tient ses diplômes dans les listes ci-dessus.
+              const _SubSectionLabel('Diplôme(s)'),
+              if (_selectedDiplomes.isEmpty)
+                const Text(
+                  'Aucun diplôme sélectionné.',
+                  style: TextStyle(color: AppColors.inkMuted, fontSize: 13),
+                )
+              else
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final d in _selectedDiplomes)
+                      InputChip(
+                        label: Text(d),
+                        onDeleted: () =>
+                            setState(() => _selectedDiplomes.remove(d)),
+                      ),
+                  ],
+                ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _openDiplomesPicker,
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('Ajouter un diplôme'),
               ),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: _openDiplomesPicker,
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Ajouter un diplôme'),
-            ),
-            const SizedBox(height: 16),
+              const SizedBox(height: 16),
+            ],
             _FieldRow([
               TextFormField(
                 controller: _qualificationCtrl,
@@ -1278,14 +1329,98 @@ class _RegisterApprenantDialogState
     }
   }
 
-  /// L'état nominatif, tel que la DORH le tient.
-  ///
-  /// Ce qu'on n'y trouve pas, et pourquoi : l'unité d'appartenance, la
-  /// position statutaire et le service d'affectation suivent les MOUVEMENTS
-  /// du personnel — affectation, mise à disposition, reversement —, qu'un
-  /// déclencheur serveur reporte sur la fiche. Les saisir ici laisserait la
-  /// fiche contredire son journal, et le mouvement suivant écraserait la
-  /// saisie sans prévenir.
+  /// Ouvre-t-on la fiche d'un nouvel affecté ? Son affectation se saisit
+  /// alors en tête de boîte, et le mouvement la porte sur la fiche.
+  bool get _ouvreUnNouvelAffecte => !_isEditing && widget.nouvelAffecte;
+
+  _DiplomeSaisi _saisir(DiplomePersonnel d) => _DiplomeSaisi(
+    cle: _prochaineCleDiplome++,
+    nature: d.nature,
+    intitule: d.intitule,
+    obtenuLe: d.obtenuLe,
+  );
+
+  /// Les lignes d'une nature de diplômes, et le bouton qui en ajoute une.
+  List<Widget> _lignesDeDiplomes(NatureDiplome nature) {
+    final lignes = _diplomesPersonnel.where((d) => d.nature == nature).toList();
+    final libelle = nature == NatureDiplome.militaire
+        ? 'Diplôme militaire'
+        : 'Diplôme civil';
+    return [
+      if (_isEditing && !_diplomesPersonnelLus)
+        const Padding(
+          padding: EdgeInsets.only(bottom: 12),
+          child: Text(
+            'Lecture des diplômes…',
+            style: TextStyle(color: AppColors.inkMuted, fontSize: 13),
+          ),
+        )
+      else if (lignes.isEmpty)
+        const Padding(
+          padding: EdgeInsets.only(bottom: 12),
+          child: Text(
+            'Aucun diplôme renseigné.',
+            style: TextStyle(color: AppColors.inkMuted, fontSize: 13),
+          ),
+        ),
+      for (final d in lignes)
+        Row(
+          key: ValueKey('diplome-${d.cle}'),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              flex: 3,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: TextFormField(
+                  initialValue: d.intitule,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: InputDecoration(labelText: libelle),
+                  onChanged: (v) => d.intitule = v,
+                ),
+              ),
+            ),
+            const SizedBox(width: 20),
+            Expanded(
+              flex: 2,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: _DatePickerField(
+                  label: 'Obtenu le',
+                  value: d.obtenuLe,
+                  onChanged: (date) => setState(() => d.obtenuLe = date),
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Retirer ce diplôme',
+              icon: const Icon(Icons.delete_outline),
+              onPressed: () => setState(() => _diplomesPersonnel.remove(d)),
+            ),
+          ],
+        ),
+      if (!_isEditing || _diplomesPersonnelLus)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            onPressed: () => setState(
+              () => _diplomesPersonnel.add(
+                _DiplomeSaisi(cle: _prochaineCleDiplome++, nature: nature),
+              ),
+            ),
+            icon: const Icon(Icons.add, size: 18),
+            label: Text(
+              nature == NatureDiplome.militaire
+                  ? 'Ajouter un diplôme militaire'
+                  : 'Ajouter un diplôme civil',
+            ),
+          ),
+        ),
+      const SizedBox(height: 12),
+    ];
+  }
+
+  /// L'état nominatif, tel que la DORH le tient — toutes ses colonnes.
   Widget _buildCarriereContent() {
     return Column(
       key: const ValueKey('step-carriere'),
@@ -1351,6 +1486,54 @@ class _RegisterApprenantDialogState
             onChanged: (date) => setState(() => _dateRetraite = date),
           ),
         ]),
+        if (!_ouvreUnNouvelAffecte) ...[
+          const SizedBox(height: 20),
+          const _SubSectionLabel('Affectation'),
+          _FieldRow([
+            TextFormField(
+              controller: _uniteCtrl,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(
+                labelText: 'Unité d\'appartenance',
+              ),
+            ),
+            TextFormField(
+              controller: _positionCtrl,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(
+                labelText: 'Position statutaire',
+              ),
+            ),
+          ]),
+          _FieldRow([
+            TextFormField(
+              controller: _serviceFicheCtrl,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(
+                labelText: 'Service d\'affectation',
+              ),
+            ),
+            _DatePickerField(
+              label: 'Arrivée dans l\'unité',
+              value: _dateArriveeUnite,
+              onChanged: (date) => setState(() => _dateArriveeUnite = date),
+            ),
+          ]),
+          if (dureeEnUnite(_dateArriveeUnite) case final duree?)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                'Durée en unité : $duree',
+                style: const TextStyle(color: AppColors.inkMuted, fontSize: 12),
+              ),
+            ),
+          const Text(
+            'Un vrai changement d\'unité ou de service s\'inscrit plutôt par un '
+            'mouvement, depuis la fiche : il garde la date et le texte qui '
+            'l\'ordonne. Ces champs corrigent une donnée mal reçue.',
+            style: TextStyle(color: AppColors.inkMuted, fontSize: 12),
+          ),
+        ],
         const SizedBox(height: 20),
         const _SubSectionLabel('Solde et régie'),
         _FieldRow([
@@ -1378,16 +1561,21 @@ class _RegisterApprenantDialogState
             labelText: 'Observations (colonne OBS de l\'état nominatif)',
           ),
         ),
-        const SizedBox(height: 16),
-        const Text(
-          'L\'unité d\'appartenance, la position statutaire et le service '
-          'd\'affectation ne se saisissent pas ici : ils suivent les '
-          'mouvements du personnel. Pour les changer, enregistrez un '
-          'mouvement depuis la fiche — il dit aussi quand et par quel texte.',
-          style: TextStyle(color: AppColors.inkMuted, fontSize: 12),
-        ),
       ],
     );
+  }
+
+  /// Les diplômes d'une nature comme le récapitulatif les lit : « CM1
+  /// (30/06/2015), BMS1 ».
+  String _diplomesLus(NatureDiplome nature) {
+    final lus = [
+      for (final d in _diplomesPersonnel)
+        if (d.nature == nature && d.intitule.trim().isNotEmpty)
+          d.obtenuLe == null
+              ? d.intitule.trim().toUpperCase()
+              : '${d.intitule.trim().toUpperCase()} (${_jourLu(d.obtenuLe)})',
+    ];
+    return lus.isEmpty ? '—' : lus.join(', ');
   }
 
   /// Une date comme le récapitulatif la lit, ou un tiret.
@@ -1453,6 +1641,17 @@ class _RegisterApprenantDialogState
               'Départ à la retraite': _jourLu(draft.dateRetraite),
             },
           ),
+          if (!_ouvreUnNouvelAffecte)
+            _RecapSection(
+              title: 'Affectation',
+              rows: {
+                'Unité d\'appartenance': draft.unite ?? '—',
+                'Position statutaire': draft.positionStatutaire ?? '—',
+                'Service d\'affectation': draft.serviceAffectation ?? '—',
+                'Arrivée dans l\'unité': _jourLu(draft.dateArriveeUnite),
+                'Durée en unité': dureeEnUnite(draft.dateArriveeUnite) ?? '—',
+              },
+            ),
           _RecapSection(
             title: 'Solde et régie',
             rows: {
@@ -1488,14 +1687,13 @@ class _RegisterApprenantDialogState
           title: 'Formation',
           rows: {
             if (_tientUnEtatNominatif) ...{
-              'Diplôme militaire': draft.diplomeMilitaire ?? '—',
-              'Obtenu le': _jourLu(draft.diplomeMilitaireObtenuLe),
+              'Diplômes militaires': _diplomesLus(NatureDiplome.militaire),
               'Domaine de spécialité': draft.domaine ?? '—',
-              'Diplôme civil': draft.diplomeCivil ?? '—',
-            },
-            'Diplôme(s)': draft.diplomes.isEmpty
-                ? '—'
-                : draft.diplomes.join(', '),
+              'Diplômes civils': _diplomesLus(NatureDiplome.civil),
+            } else
+              'Diplôme(s)': draft.diplomes.isEmpty
+                  ? '—'
+                  : draft.diplomes.join(', '),
             'Qualification': draft.qualification ?? '—',
             'Permis de conduire': draft.permisConduire ?? '—',
           },
@@ -1725,6 +1923,22 @@ class _FieldRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Un diplôme tel qu'il se saisit : modifiable sur place, et repéré par une
+/// clé stable pour que retirer une ligne ne déplace pas la saisie des autres.
+class _DiplomeSaisi {
+  _DiplomeSaisi({
+    required this.cle,
+    required this.nature,
+    this.intitule = '',
+    this.obtenuLe,
+  });
+
+  final int cle;
+  final NatureDiplome nature;
+  String intitule;
+  DateTime? obtenuLe;
 }
 
 class _DatePickerField extends StatelessWidget {
