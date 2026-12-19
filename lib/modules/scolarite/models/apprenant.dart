@@ -54,6 +54,9 @@ String? dureeEnUnite(DateTime? arrivee, {DateTime? le}) {
   return [?partAns, ?partMois].join(' ');
 }
 
+/// Ce qui tient lieu du matricule d'un officier à l'écran ([Apprenant.matriculeSecret]).
+const mentionMatriculeSecret = 'S/M';
+
 /// La catégorie DORH, écrite en toutes lettres.
 ///
 /// L'état nominatif la tient en trois lettres — OFF, SOF, MDR. Sur une fiche
@@ -354,6 +357,20 @@ class Apprenant {
   /// ordre alphabétique de nom. L'écrire dans l'autre sens obligeait à
   /// chercher le patronyme au milieu de trois ou quatre prénoms.
   String get nomComplet => '$nom $prenom'.trim();
+
+  /// Le matricule est-il tenu secret ?
+  ///
+  /// Celui des officiers — code grade DORH de 10 et plus, du sous-lieutenant
+  /// au colonel — ne s'affiche pas : l'écran porte « S/M » à la place, et la
+  /// fiche offre un bouton pour le voir en cas de besoin (demande de l'école,
+  /// 19 décembre 2026).
+  bool get matriculeSecret =>
+      (codeGrade ?? 0) >= 10 && (matricule ?? '').trim().isNotEmpty;
+
+  /// Le matricule tel qu'un écran ou une liste imprimée le montre : « S/M »
+  /// pour un officier, le matricule pour les autres, nul s'il n'y en a pas.
+  String? get matriculeAffiche =>
+      matriculeSecret ? mentionMatriculeSecret : matricule;
   bool get suppressionDemandee => deletionRequestedAt != null;
 
   /// Une colonne `date` de Postgres, lue sans emporter la fiche quand elle

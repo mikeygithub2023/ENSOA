@@ -74,11 +74,10 @@ void main() {
       ]);
       // Le même intitulé, militaire puis civil, est deux diplômes ; deux
       // fois militaire, un seul — la base refuserait le second.
-      expect([for (final d in retenus) '${d.nature.name}:${d.intitule}'], [
-        'militaire:CM1',
-        'civil:CM1',
-        'civil:BAC A2',
-      ]);
+      expect(
+        [for (final d in retenus) '${d.nature.name}:${d.intitule}'],
+        ['militaire:CM1', 'civil:CM1', 'civil:BAC A2'],
+      );
     });
 
     test('se lisent du plus récent au plus ancien, les non datés en fin', () {
@@ -114,6 +113,34 @@ void main() {
         'intitule': 'LICENCE',
         'obtenu_le': '2019-09-04',
       });
+    });
+  });
+
+  group('le matricule des officiers', () {
+    Apprenant fiche(int? codeGrade, String? matricule) => Apprenant.fromJson({
+      'id': 'a1',
+      'division_id': 'd4',
+      'type': 'personnel',
+      'nom': 'DJAMA DJAMA',
+      'prenom': 'YANNICK JOCELYN',
+      'statut': 'actif',
+      'code_grade': codeGrade,
+      'matricule': matricule,
+    });
+
+    test('se lit S/M dès le code grade 10', () {
+      expect(fiche(15, '001060467').matriculeAffiche, 'S/M');
+      expect(fiche(10, '001060467').matriculeSecret, isTrue);
+    });
+
+    test('reste lisible en dessous, et sans code grade', () {
+      expect(fiche(9, '001060467').matriculeAffiche, '001060467');
+      expect(fiche(null, '001060467').matriculeAffiche, '001060467');
+    });
+
+    test('ne prétend rien quand il n\'y en a pas', () {
+      expect(fiche(15, null).matriculeAffiche, isNull);
+      expect(fiche(15, null).matriculeSecret, isFalse);
     });
   });
 }

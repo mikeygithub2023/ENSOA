@@ -388,7 +388,7 @@ class _LigneNouvelAffecteState extends ConsumerState<_LigneNouvelAffecte> {
       niveau: AlertLevel.success,
       faits: [
         if ((a.grade ?? '').trim().isNotEmpty) a.grade!.trim(),
-        if ((a.matricule ?? '').trim().isNotEmpty) a.matricule!.trim(),
+        if ((a.matricule ?? '').trim().isNotEmpty) a.matriculeAffiche!.trim(),
         if (m != null) 'Affecté le ${_dateFmt.format(m.dateEffet)}',
         if ((a.serviceAffectation ?? '').trim().isNotEmpty)
           a.serviceAffectation!.trim(),
@@ -424,7 +424,7 @@ class _LigneReverse extends StatelessWidget {
       niveau: AlertLevel.warning,
       faits: [
         if ((a.grade ?? '').trim().isNotEmpty) a.grade!.trim(),
-        if ((a.matricule ?? '').trim().isNotEmpty) a.matricule!.trim(),
+        if ((a.matricule ?? '').trim().isNotEmpty) a.matriculeAffiche!.trim(),
         if (m != null) 'Reversé le ${_dateFmt.format(m.dateEffet)}',
         if ((a.unite ?? '').trim().isNotEmpty) 'Vers ${a.unite!.trim()}',
         if ((m?.reference ?? '').trim().isNotEmpty) 'Réf. ${m!.reference}',

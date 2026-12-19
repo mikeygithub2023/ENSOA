@@ -504,7 +504,7 @@ class _VoletEffectif extends StatelessWidget {
                         ),
                         subtitle: Text(
                           apprenant.matricule?.isNotEmpty ?? false
-                              ? apprenant.matricule!
+                              ? apprenant.matriculeAffiche!
                               : 'Sans matricule',
                           style: const TextStyle(fontSize: 12),
                         ),

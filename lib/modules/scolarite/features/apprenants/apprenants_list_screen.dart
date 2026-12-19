@@ -1049,7 +1049,7 @@ class _ApprenantTile extends ConsumerWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${apprenant.matricule ?? "Sans matricule"} · $divisionNom'
+                      '${apprenant.matriculeAffiche ?? "Sans matricule"} · $divisionNom'
                       '${classeNom != null ? ' · $classeNom' : ''}'
                       '${sectionNom != null ? ' · $sectionNom' : ''}',
                       style: const TextStyle(

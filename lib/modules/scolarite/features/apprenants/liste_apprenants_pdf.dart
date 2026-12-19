@@ -101,7 +101,7 @@ pw.Document buildListeApprenantsPdf(
               for (var i = 0; i < tries.length; i++)
                 [
                   '${i + 1}',
-                  tries[i].matricule ?? '—',
+                  tries[i].matriculeAffiche ?? '—',
                   tries[i].grade ?? '—',
                   tries[i].nomComplet,
                   _sexe(tries[i].sexe),

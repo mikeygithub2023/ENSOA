@@ -241,7 +241,7 @@ class _DossierTile extends StatelessWidget {
         ),
         subtitle: Text(
           [
-            apprenant.matricule ?? 'Sans matricule',
+            apprenant.matriculeAffiche ?? 'Sans matricule',
             retraite == null
                 ? 'Retraite non renseignée'
                 : 'Retraite le ${DateFormat('dd/MM/yyyy').format(retraite)}',

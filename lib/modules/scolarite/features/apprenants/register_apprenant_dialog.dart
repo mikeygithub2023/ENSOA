@@ -1455,7 +1455,7 @@ class _RegisterApprenantDialogState
         _FieldRow([
           TextFormField(
             controller: _mecanoCtrl,
-            decoration: const InputDecoration(labelText: 'N° mécanographique'),
+            decoration: const InputDecoration(labelText: 'Mécano'),
           ),
           TextFormField(
             controller: _emploiTenuCtrl,
@@ -1634,7 +1634,7 @@ class _RegisterApprenantDialogState
             rows: {
               'Catégorie': libelleCategorie(draft.categorie) ?? '—',
               'Code grade DORH': draft.codeGrade?.toString() ?? '—',
-              'N° mécanographique': draft.numeroMecano ?? '—',
+              'Mécano': draft.numeroMecano ?? '—',
               'Emploi tenu': draft.emploiTenu ?? '—',
               'Début de service': _jourLu(draft.dateDebutService),
               'Nomination au grade': _jourLu(draft.dateNomination),

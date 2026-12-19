@@ -556,7 +556,7 @@ class _VerifierDialogState extends ConsumerState<_VerifierDialog> {
 String _identite(Apprenant a) {
   final grade = a.grade;
   final nom = grade == null ? a.nomComplet : '$grade ${a.nomComplet}';
-  final mat = a.matricule;
+  final mat = a.matriculeAffiche;
   return mat == null ? nom : '$nom · $mat';
 }
 

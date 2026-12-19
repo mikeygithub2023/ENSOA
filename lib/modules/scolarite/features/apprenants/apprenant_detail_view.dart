@@ -294,12 +294,27 @@ class ApprenantDetailView extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    Text(
-                      '${apprenant.matricule ?? "Sans matricule"} · ${division.nom}',
-                      style: const TextStyle(
-                        color: AppColors.inkMuted,
-                        fontSize: 13,
-                      ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _Matricule(
+                          apprenant: apprenant,
+                          siAbsent: 'Sans matricule',
+                          style: const TextStyle(
+                            color: AppColors.inkMuted,
+                            fontSize: 13,
+                          ),
+                        ),
+                        Flexible(
+                          child: Text(
+                            ' · ${division.nom}',
+                            style: const TextStyle(
+                              color: AppColors.inkMuted,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -521,8 +536,18 @@ class ApprenantDetailView extends ConsumerWidget {
                             const SectionHeader(title: 'Carrière militaire'),
                             const SizedBox(height: 16),
                             _InfoRow(
-                              label: 'N° mécanographique',
+                              label: 'Mécano',
                               value: apprenant.numeroMecano ?? '—',
+                            ),
+                            _InfoRow(
+                              label: 'Matricule',
+                              value: '',
+                              enfant: _Matricule(
+                                apprenant: apprenant,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                             ),
                             _InfoRow(
                               label: 'Début de service',
@@ -1083,11 +1108,66 @@ class _ListeDeDiplomes extends StatelessWidget {
   }
 }
 
+/// Le matricule, ou « S/M » pour un officier, avec un œil qui le montre le
+/// temps qu'on en a besoin. Rien n'est gardé : rouvrir la fiche le remasque.
+class _Matricule extends StatefulWidget {
+  const _Matricule({required this.apprenant, this.style, this.siAbsent = '—'});
+
+  final Apprenant apprenant;
+  final TextStyle? style;
+  final String siAbsent;
+
+  @override
+  State<_Matricule> createState() => _MatriculeState();
+}
+
+class _MatriculeState extends State<_Matricule> {
+  bool _visible = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final a = widget.apprenant;
+    if (!a.matriculeSecret) {
+      return Text(a.matricule ?? widget.siAbsent, style: widget.style);
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          _visible ? a.matricule! : mentionMatriculeSecret,
+          style: widget.style,
+        ),
+        const SizedBox(width: 4),
+        InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => setState(() => _visible = !_visible),
+          child: Tooltip(
+            message: _visible ? 'Masquer le matricule' : 'Voir le matricule',
+            child: Padding(
+              padding: const EdgeInsets.all(2),
+              child: Icon(
+                _visible
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                size: 16,
+                color: AppColors.inkMuted,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _InfoRow extends StatelessWidget {
-  const _InfoRow({required this.label, required this.value});
+  const _InfoRow({required this.label, required this.value, this.enfant});
 
   final String label;
   final String value;
+
+  /// Remplace [value] quand la valeur ne se dit pas en texte seul.
+  final Widget? enfant;
 
   @override
   Widget build(BuildContext context) {
@@ -1104,10 +1184,12 @@ class _InfoRow extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: Text(
-              value,
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
+            child:
+                enfant ??
+                Text(
+                  value,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
           ),
         ],
       ),
