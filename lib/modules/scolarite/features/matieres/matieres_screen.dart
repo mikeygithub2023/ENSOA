@@ -486,6 +486,13 @@ class _ClassesTab extends ConsumerWidget {
                               StatusChip(
                                 label: classe.estCloturee
                                     ? 'Clôturée'
+                                    : classe.type == ClasseType.phase &&
+                                          divisionDecoupeEnPhases(
+                                                classe.divisionId,
+                                                divisions,
+                                              ) ==
+                                              false
+                                    ? 'Groupe'
                                     : classe.type.label,
                                 level: classe.estCloturee
                                     ? AlertLevel.success
@@ -494,10 +501,19 @@ class _ClassesTab extends ConsumerWidget {
                                     : AlertLevel.warning,
                               ),
                               // Clôturer fige la phase et fait monter ses
-                              // élèves : réservé à l'administrateur, et
-                              // seulement pour une phase.
+                              // élèves à la suivante : réservé à
+                              // l'administrateur, et seulement pour une
+                              // phase. Là où une promotion ne se découpe
+                              // plus, il n'y a pas de suivante — la
+                              // commande n'a plus d'objet (règle du
+                              // 20/12/2026).
                               if (canWrite &&
-                                  classe.type == ClasseType.phase) ...[
+                                  classe.type == ClasseType.phase &&
+                                  divisionDecoupeEnPhases(
+                                        classe.divisionId,
+                                        divisions,
+                                      ) !=
+                                      false) ...[
                                 const SizedBox(width: 4),
                                 IconButton(
                                   icon: Icon(
@@ -611,25 +627,38 @@ class _ClassesTab extends ConsumerWidget {
     await showDialog<void>(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
+        builder: (context, setState) {
+          // Le découpage en phases ne vaut plus que pour la Formation
+          // Continue (règle du 20/12/2026, voir
+          // `codesDivisionsADecoupageEnPhases`). Ailleurs, une promotion se
+          // suit d'un bloc : le type n'est plus à choisir, et il reste
+          // `phase` pour garder le rattachement à la promotion.
+          final decoupe = divisionDecoupeEnPhases(divisionId, divisions);
+          if (decoupe == false) type = ClasseType.phase;
+
+          return AlertDialog(
           scrollable: true,
-          title: const Text('Nouvelle phase / stage'),
+          title: Text(
+            decoupe == false ? 'Nouveau groupe' : 'Nouvelle phase / stage',
+          ),
           content: Form(
             key: formKey,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                DropdownButtonFormField<ClasseType>(
-                  isExpanded: true,
-                  initialValue: type,
-                  decoration: const InputDecoration(labelText: 'Type'),
-                  items: [
-                    for (final t in ClasseType.values)
-                      DropdownMenuItem(value: t, child: Text(t.label)),
-                  ],
-                  onChanged: (value) => setState(() => type = value!),
-                ),
-                const SizedBox(height: 12),
+                if (decoupe != false) ...[
+                  DropdownButtonFormField<ClasseType>(
+                    isExpanded: true,
+                    initialValue: type,
+                    decoration: const InputDecoration(labelText: 'Type'),
+                    items: [
+                      for (final t in ClasseType.values)
+                        DropdownMenuItem(value: t, child: Text(t.label)),
+                    ],
+                    onChanged: (value) => setState(() => type = value!),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 if (isAdmin)
                   DropdownButtonFormField<String>(
                     isExpanded: true,
@@ -698,16 +727,19 @@ class _ClassesTab extends ConsumerWidget {
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: nomController,
-                  decoration: const InputDecoration(
-                    labelText: 'Nom (ex. FCB, CA1, BA1)',
+                  decoration: InputDecoration(
+                    labelText: decoupe == false
+                        ? 'Nom du groupe'
+                        : 'Nom (ex. FCB, CA1, BA1)',
                   ),
                   validator: (v) =>
                       (v == null || v.trim().isEmpty) ? 'Champ requis' : null,
                 ),
                 // Le poids de la phase dans la moyenne générale de sa
-                // promotion. Un stage ne se compose pas de phases : la
-                // question ne s'y pose pas.
-                if (type == ClasseType.phase) ...[
+                // promotion. Un stage ne se compose pas de phases, et une
+                // promotion qui ne se découpe plus n'a qu'un groupe : dans
+                // les deux cas la question ne se pose pas.
+                if (type == ClasseType.phase && decoupe != false) ...[
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: coefficientController,
@@ -736,6 +768,30 @@ class _ClassesTab extends ConsumerWidget {
                 if (!validerFormulaire(context, formKey) ||
                     divisionId == null) {
                   return;
+                }
+                // UNE PROMOTION QUI NE SE DÉCOUPE PLUS N'A QU'UN GROUPE.
+                // L'écran ne garde pas la règle à lui seul — un déclencheur
+                // la tient en base — mais il vaut mieux la dire ici que
+                // laisser le serveur refuser sans expliquer.
+                if (decoupe == false && promotionId != null) {
+                  final deja =
+                      (ref.read(classesListProvider).value ?? const <Classe>[])
+                          .where((c) => c.promotionId == promotionId)
+                          .firstOrNull;
+                  if (deja != null) {
+                    messenger.showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'Cette promotion a déjà son groupe : '
+                          '« ${deja.nom} ». Depuis le 20/12/2026, '
+                          'cette division ne découpe plus une promotion '
+                          'en phases.',
+                        ),
+                        backgroundColor: AppColors.danger,
+                      ),
+                    );
+                    return;
+                  }
                 }
                 try {
                   await ref
@@ -768,7 +824,8 @@ class _ClassesTab extends ConsumerWidget {
               child: const Text('Créer'),
             ),
           ],
-        ),
+        );
+        },
       ),
     );
   }
@@ -789,28 +846,41 @@ class _ClassesTab extends ConsumerWidget {
     // une phase la détachait de sa promotion, ce que la base refuse
     // (contrainte `classes_rattachement`) — et l'échec passait inaperçu.
     String? promotionId = classe.promotionId;
+    // Règle du 20/12/2026 : hors Formation Continue, une promotion ne se
+    // découpe plus en phases. Le type cesse d'être un choix — le changer
+    // ferait d'un groupe un stage, ce qui le détacherait de sa promotion et
+    // emporterait ses sections.
+    final decoupe = divisionDecoupeEnPhases(
+      classe.divisionId,
+      ref.read(divisionsProvider).value,
+    );
 
     await showDialog<void>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setState) => AlertDialog(
           scrollable: true,
-          title: const Text('Modifier la classe / le stage'),
+          title: Text(
+            decoupe == false
+                ? 'Modifier le groupe'
+                : 'Modifier la classe / le stage',
+          ),
           content: Form(
             key: formKey,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                DropdownButtonFormField<ClasseType>(
-                  isExpanded: true,
-                  initialValue: type,
-                  decoration: const InputDecoration(labelText: 'Type'),
-                  items: [
-                    for (final t in ClasseType.values)
-                      DropdownMenuItem(value: t, child: Text(t.label)),
-                  ],
-                  onChanged: (value) => setState(() => type = value!),
-                ),
+                if (decoupe != false)
+                  DropdownButtonFormField<ClasseType>(
+                    isExpanded: true,
+                    initialValue: type,
+                    decoration: const InputDecoration(labelText: 'Type'),
+                    items: [
+                      for (final t in ClasseType.values)
+                        DropdownMenuItem(value: t, child: Text(t.label)),
+                    ],
+                    onChanged: (value) => setState(() => type = value!),
+                  ),
                 // Une phase se range sous une promotion, un stage non : le
                 // champ n'apparaît que dans le premier cas.
                 if (type == ClasseType.phase) ...[
@@ -863,7 +933,7 @@ class _ClassesTab extends ConsumerWidget {
                   validator: (v) =>
                       (v == null || v.trim().isEmpty) ? 'Champ requis' : null,
                 ),
-                if (type == ClasseType.phase) ...[
+                if (type == ClasseType.phase && decoupe != false) ...[
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: coefficientPhaseController,

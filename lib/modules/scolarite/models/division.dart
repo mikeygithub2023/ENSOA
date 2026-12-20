@@ -10,6 +10,28 @@ import 'package:sig_ensoa/core/supabase_client.dart';
 /// monde.
 const codeDivisionCommandement = 'commandement_logistique';
 
+/// Les divisions où une promotion se découpe encore en phases successives.
+///
+/// RÈGLE DE L'ÉCOLE DU 20 DÉCEMBRE 2026. Jusque-là, une promotion de la
+/// Formation Initiale ou des Spécialistes se suivait par phases — FCB, CA1,
+/// CA2 — qui se clôturaient l'une après l'autre en faisant monter les
+/// élèves, chacune pesant son coefficient dans la moyenne générale. Ces
+/// deux divisions ne découpent plus : une promotion s'y suit d'un bloc.
+/// Seule la Formation Continue conserve le découpage.
+///
+/// CE QUE LA RÈGLE NE FAIT PAS. Elle n'efface rien. Les phases déjà saisies
+/// restent, avec les notes, absences, consultations, visites médicales,
+/// cours et locaux disciplinaires qui s'y rattachent — c'est tout le dossier
+/// de l'école, et la migration qui a créé les phases avait déjà refusé de
+/// l'emporter. Elle ferme l'avenir, pas le passé.
+///
+/// Le type de ligne reste `phase` dans ces divisions, et c'est voulu : une
+/// phase appartient à une promotion, un stage n'en a pas (contrainte
+/// `classes_rattachement`). Les requalifier en stages leur retirerait
+/// promotion ET sections. Ce qui disparaît est la machinerie du découpage,
+/// pas le rattachement.
+const codesDivisionsADecoupageEnPhases = <String>{'formation_continue'};
+
 class Division {
   const Division({required this.id, required this.code, required this.nom});
 
@@ -29,6 +51,12 @@ class Division {
 extension DivisionCursus on Division {
   /// Cette division tient-elle du personnel plutôt que des élèves ?
   bool get tientDuPersonnel => code == codeDivisionCommandement;
+
+  /// Une promotion de cette division se découpe-t-elle en phases ?
+  ///
+  /// On le lit au code, non au fait qu'elle instruise : voir
+  /// [codesDivisionsADecoupageEnPhases] pour la règle et sa date.
+  bool get decoupeEnPhases => codesDivisionsADecoupageEnPhases.contains(code);
 }
 
 /// La Division de Commandement et Logistique, si la liste la porte.
@@ -62,6 +90,21 @@ bool? divisionInstruit(String? divisionId, List<Division>? divisions) {
   if (divisionId == null || divisions == null) return null;
   for (final d in divisions) {
     if (d.id == divisionId) return !d.tientDuPersonnel;
+  }
+  return null;
+}
+
+/// Cette division découpe-t-elle une promotion en phases ?
+///
+/// Rend `null` quand on ne peut pas le dire — aucune division retenue, liste
+/// pas encore lue, ou identifiant qu'elle ne porte pas. Comme pour
+/// [divisionInstruit], l'appelant ne retire alors rien : mieux vaut montrer
+/// une commande de trop qu'en cacher une dont on avait besoin. C'est la base
+/// qui borne, pas l'écran.
+bool? divisionDecoupeEnPhases(String? divisionId, List<Division>? divisions) {
+  if (divisionId == null || divisions == null) return null;
+  for (final d in divisions) {
+    if (d.id == divisionId) return d.decoupeEnPhases;
   }
   return null;
 }
