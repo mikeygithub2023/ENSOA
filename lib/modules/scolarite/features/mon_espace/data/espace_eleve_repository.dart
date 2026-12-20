@@ -93,11 +93,58 @@ class EspaceEleveRepository {
     );
   }
 
+  /// Range les cases cochées **sans rien clore**.
+  ///
+  /// ⚠ LA RAISON D'ÊTRE DE CETTE MÉTHODE. Depuis le 11/12/2026, sortir de
+  /// l'application ferme la copie. Mais une fermeture déclenchée à l'instant
+  /// de la sortie n'arrive pas toujours : Android peut tuer le processus dès
+  /// la mise en pause, et le téléphone peut n'avoir aucun réseau. C'est
+  /// pourquoi le serveur doit connaître les réponses **avant** la sortie :
+  /// `qcm_fermer_sur_sortie` ferme ensuite avec ce qu'il a déjà.
+  ///
+  /// [sortie] compte une sortie de plus dans la copie, même rentrée dans les
+  /// dix secondes de grâce. L'instructeur le verra ; rien n'est fermé pour
+  /// autant.
+  ///
+  /// Silencieuse si le sujet n'a pas été ouvert, ou si la copie est déjà
+  /// close : une sauvegarde partie avant la fermeture peut arriver après.
+  Future<void> enregistrer(
+    String devoirId,
+    Iterable<String> propositions, {
+    bool sortie = false,
+  }) async {
+    await avecReprise(
+      () => scolarite.rpc(
+        'qcm_enregistrer',
+        params: {
+          'p_devoir_id': devoirId,
+          'p_propositions': propositions.toList(),
+          'p_sortie': sortie,
+        },
+      ),
+    );
+  }
+
+  /// Ferme la copie parce que l'élève a quitté l'écran.
+  ///
+  /// N'envoie **aucune réponse** : le serveur ferme avec ce que
+  /// [enregistrer] lui a déjà donné. C'est ce qui la rend utilisable depuis
+  /// un téléphone qui n'a plus que quelques instants à vivre.
+  ///
+  /// Idempotente côté serveur : le téléphone la rejoue à la réouverture
+  /// quand il n'est pas sûr qu'elle soit passée.
+  Future<void> fermerSurSortie(String devoirId) async {
+    await avecReprise(
+      () => scolarite.rpc(
+        'qcm_fermer_sur_sortie',
+        params: {'p_devoir_id': devoirId},
+      ),
+    );
+  }
+
   /// Ses compositions : ce qu'il a ouvert, ce qu'il a remis. Sans note.
   Future<List<MaComposition>> mesCompositions() async {
-    final rows = await avecReprise(
-      () => scolarite.rpc('qcm_mes_compositions'),
-    );
+    final rows = await avecReprise(() => scolarite.rpc('qcm_mes_compositions'));
     return [
       for (final brut in rows as List)
         MaComposition(
@@ -121,9 +168,7 @@ class EspaceEleveRepository {
   /// Une matière où il n'a aucune note n'est pas rendue : elle n'a pas
   /// encore été évaluée, et ce n'est donc pas un point faible.
   Future<List<NiveauParMatiere>> mesNiveauxParMatiere() async {
-    final rows = await avecReprise(
-      () => scolarite.rpc('mon_profil_matieres'),
-    );
+    final rows = await avecReprise(() => scolarite.rpc('mon_profil_matieres'));
     return niveauxParMatiere([
       for (final ligne in rows as List) ligne as Map<String, dynamic>,
     ]);
@@ -137,9 +182,7 @@ class EspaceEleveRepository {
   /// que des paliers — trois hauteurs, pas une de plus. Voir
   /// `evolution_niveau.dart`, qui porte l'avertissement en entier.
   Future<List<CourbeNiveau>> monEvolutionNiveau() async {
-    final rows = await avecReprise(
-      () => scolarite.rpc('mon_evolution_niveau'),
-    );
+    final rows = await avecReprise(() => scolarite.rpc('mon_evolution_niveau'));
     return courbesDeNiveau([
       for (final ligne in rows as List) ligne as Map<String, dynamic>,
     ]);

@@ -25,6 +25,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:sig_ensoa/core/ecran_composition.dart';
 import 'package:sig_ensoa/core/erreurs.dart';
 import 'package:sig_ensoa/core/theme.dart' hide AlertLevel, AlertLevelColor;
 import '../../models/cours.dart';
@@ -43,12 +44,35 @@ class ComposerDevoirScreen extends ConsumerStatefulWidget {
       _ComposerDevoirScreenState();
 }
 
-class _ComposerDevoirScreenState extends ConsumerState<ComposerDevoirScreen> {
+class _ComposerDevoirScreenState extends ConsumerState<ComposerDevoirScreen>
+    with WidgetsBindingObserver {
+  /// Le délai au bout duquel une sortie ferme la copie.
+  ///
+  /// ⚠ LA MÊME VALEUR EST ÉCRITE DANS LA BASE (`qcm_commencer`, migration
+  /// du 12/12/2026). Les deux chemins doivent dire la même chose : celui-ci
+  /// ferme tout de suite quand le téléphone est encore en vie, l'autre
+  /// constate la sortie à l'ouverture suivante quand il ne l'est plus. Si
+  /// vous changez l'une, changez l'autre.
+  ///
+  /// Dix secondes absorbent une notification ou une fausse manœuvre sans
+  /// rien céder : on ne consulte pas un cours en dix secondes.
+  static const _grace = Duration(seconds: 10);
+
+  /// Le silence au bout duquel les cases cochées montent au serveur.
+  ///
+  /// Ni à chaque clic — ce serait un appel réseau par case —, ni jamais :
+  /// sans sauvegarde, une fermeture sur sortie n'aurait rien à fermer.
+  static const _delaiSauvegarde = Duration(seconds: 3);
+
   List<QuestionSujet>? _questions;
   final Set<String> _cochees = {};
 
   Timer? _horloge;
   int? _restant;
+
+  Timer? _minuteurGrace;
+  Timer? _minuteurSauvegarde;
+  bool _fermeeSurSortie = false;
 
   bool _chargement = true;
   bool _remise = false;
@@ -58,13 +82,114 @@ class _ComposerDevoirScreenState extends ConsumerState<ComposerDevoirScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // L'écran reste allumé : sans cela, la mise en veille du téléphone
+    // produirait exactement le signal d'une sortie, et la copie de l'élève
+    // qui réfléchit partirait toute seule.
+    EcranComposition.garderAllume(true);
     _ouvrir();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    EcranComposition.garderAllume(false);
     _horloge?.cancel();
+    _minuteurGrace?.cancel();
+    _minuteurSauvegarde?.cancel();
     super.dispose();
+  }
+
+  /// Vrai tant que l'élève compose vraiment : sujet servi, copie ouverte.
+  /// En dehors, sortir de l'application ne doit rien déclencher.
+  bool get _compose => _questions != null && !_remis && !_remise;
+
+  // --------------------------------------------------------------------
+  // La sortie de l'application
+  // --------------------------------------------------------------------
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState etat) {
+    if (!_compose) return;
+    // ⚠ `paused` ET RIEN D'AUTRE. `inactive` et `hidden` se déclenchent
+    // pour un volet de notifications entrouvert, une boîte système, un
+    // changement d'orientation — des gestes qui ne font pas sortir de
+    // l'épreuve. Les traiter comme des sorties fermerait des copies pour
+    // rien.
+    if (etat == AppLifecycleState.paused) {
+      _surSortie();
+    } else if (etat == AppLifecycleState.resumed) {
+      _surRetour();
+    }
+  }
+
+  void _surSortie() {
+    _minuteurSauvegarde?.cancel();
+    // L'ordre compte : on fait d'abord savoir au serveur que l'élève est
+    // sorti, AVEC ses réponses. Si le téléphone meurt dans la seconde, la
+    // copie est complète et l'ouverture suivante constatera la sortie.
+    _enregistrer(sortie: true);
+    _minuteurGrace?.cancel();
+    _minuteurGrace = Timer(_grace, _fermerSurSortie);
+  }
+
+  void _surRetour() {
+    // Revenu dans le délai : rien ne se ferme, et la sauvegarde suivante
+    // efface l'horodatage côté serveur. L'effacement est porté par la
+    // sauvegarde ordinaire, ce qui le rend auto-réparant : si cet envoi-ci
+    // se perd faute de réseau, le suivant le rattrape.
+    if (_minuteurGrace?.isActive ?? false) {
+      _minuteurGrace?.cancel();
+      _enregistrer();
+      return;
+    }
+    // Le minuteur a déjà tiré, ou n'a pas pu : on ferme.
+    _minuteurGrace?.cancel();
+    _fermerSurSortie();
+  }
+
+  Future<void> _fermerSurSortie() async {
+    if (_remis || _remise) return;
+    try {
+      await ref
+          .read(espaceEleveRepositoryProvider)
+          .fermerSurSortie(widget.devoir.id);
+    } catch (_) {
+      // Sans réseau, le serveur fermera la copie à l'ouverture suivante :
+      // il a l'horodatage de la sortie. Insister ici n'apporterait rien, et
+      // laisser l'élève croire qu'il compose encore serait pire.
+    }
+    _horloge?.cancel();
+    ref.invalidate(mesCompositionsProvider);
+    if (!mounted) return;
+    setState(() {
+      _remis = true;
+      _fermeeSurSortie = true;
+    });
+  }
+
+  // --------------------------------------------------------------------
+  // La sauvegarde au fil de l'eau
+  // --------------------------------------------------------------------
+
+  void _planifierSauvegarde() {
+    _minuteurSauvegarde?.cancel();
+    _minuteurSauvegarde = Timer(_delaiSauvegarde, _enregistrer);
+  }
+
+  /// Monte les cases cochées au serveur. **Ne clôt rien.**
+  ///
+  /// Silencieuse en cas d'échec : une sauvegarde manquée ne doit pas
+  /// interrompre une composition, et la suivante reprend tout — on envoie
+  /// l'état entier, pas une différence.
+  Future<void> _enregistrer({bool sortie = false}) async {
+    try {
+      await ref
+          .read(espaceEleveRepositoryProvider)
+          .enregistrer(widget.devoir.id, _cochees, sortie: sortie);
+    } catch (_) {
+      // Sans bruit : voir ci-dessus.
+    }
   }
 
   Future<void> _ouvrir() async {
@@ -197,7 +322,12 @@ class _ComposerDevoirScreenState extends ConsumerState<ComposerDevoirScreen> {
   }
 
   Widget _contenu(BuildContext context) {
-    if (_remis) return _CopieRemise(titre: widget.devoir.titre);
+    if (_remis) {
+      return _CopieRemise(
+        titre: widget.devoir.titre,
+        surSortie: _fermeeSurSortie,
+      );
+    }
     if (_chargement) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -234,6 +364,7 @@ class _ComposerDevoirScreenState extends ConsumerState<ComposerDevoirScreen> {
               cochees: _cochees,
               verrouille: _remise,
               surBascule: (id) => setState(() {
+                _planifierSauvegarde();
                 _cochees.contains(id) ? _cochees.remove(id) : _cochees.add(id);
               }),
             ),
@@ -461,9 +592,18 @@ class _CarteQuestion extends StatelessWidget {
 
 /// Après la remise. Pas de note : l'élève voit qu'il a remis, et c'est tout.
 class _CopieRemise extends StatelessWidget {
-  const _CopieRemise({required this.titre});
+  const _CopieRemise({required this.titre, this.surSortie = false});
 
   final String titre;
+
+  /// La copie s'est fermée parce que l'élève a quitté l'épreuve.
+  ///
+  /// ⚠ IL DOIT L'APPRENDRE ICI, ET TOUT DE SUITE. Un élève qui revient et
+  /// trouve « copie remise » sans explication croira à une panne, puis le
+  /// dira à son instructeur comme telle. Le dire évite une injustice
+  /// ressentie, et surtout évite qu'un vrai défaut se cache un jour
+  /// derrière cette même surprise.
+  final bool surSortie;
 
   @override
   Widget build(BuildContext context) {
@@ -473,15 +613,17 @@ class _CopieRemise extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
-              Icons.check_circle_outline,
+            Icon(
+              surSortie
+                  ? Icons.exit_to_app_rounded
+                  : Icons.check_circle_outline,
               size: 56,
-              color: AppColors.success,
+              color: surSortie ? AppColors.warning : AppColors.success,
             ),
             const SizedBox(height: 16),
-            const Text(
-              'Copie remise',
-              style: TextStyle(
+            Text(
+              surSortie ? 'Copie fermée' : 'Copie remise',
+              style: const TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.w800,
                 color: AppColors.ink,
@@ -489,9 +631,15 @@ class _CopieRemise extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              '« $titre » est remis. Votre instructeur en fait la correction.',
+              surSortie
+                  ? 'Vous avez quitté l\'épreuve : « $titre » a été fermé '
+                        'avec les réponses cochées à ce moment-là. Si vous '
+                        'avez été interrompu malgré vous, signalez-le à votre '
+                        'instructeur.'
+                  : '« $titre » est remis. Votre instructeur en fait la '
+                        'correction.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: AppColors.inkMuted),
+              style: const TextStyle(color: AppColors.inkMuted),
             ),
             const SizedBox(height: 24),
             FilledButton(

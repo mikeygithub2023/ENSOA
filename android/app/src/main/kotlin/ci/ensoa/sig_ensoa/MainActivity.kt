@@ -3,6 +3,8 @@ package ci.ensoa.sig_ensoa
 import android.os.Bundle
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     /**
@@ -53,5 +55,49 @@ class MainActivity : FlutterActivity() {
             )
         }
         super.onCreate(savedInstanceState)
+    }
+
+    /**
+     * L'écran reste allumé pendant une composition.
+     *
+     * ⚠ CE N'EST PAS DU CONFORT. Depuis le 11/12/2026, quitter
+     * l'application pendant un QCM ferme la copie. Or Android met
+     * l'application en arrière-plan quand l'écran s'éteint — exactement le
+     * même signal que lorsque l'élève sort volontairement. Sans ce drapeau,
+     * un élève qui réfléchit plus longtemps que la mise en veille de son
+     * téléphone verrait sa copie partir toute seule. La sanction frapperait
+     * d'abord celui qui prend le temps de réfléchir.
+     *
+     * Le drapeau est posé à l'ouverture du sujet et retiré à la fermeture de
+     * l'écran : le laisser en permanence viderait la batterie de l'élève.
+     *
+     * Android libère FLAG_KEEP_SCREEN_ON de lui-même quand l'activité
+     * disparaît : aucune veille ne reste accrochée si l'application meurt.
+     */
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "ci.ensoa/composition",
+        ).setMethodCallHandler { appel, reponse ->
+            when (appel.method) {
+                "ecranAllume" -> {
+                    val allume = appel.arguments as? Boolean ?: false
+                    runOnUiThread {
+                        if (allume) {
+                            window.addFlags(
+                                WindowManager.LayoutParams.KEEP_SCREEN_ON,
+                            )
+                        } else {
+                            window.clearFlags(
+                                WindowManager.LayoutParams.KEEP_SCREEN_ON,
+                            )
+                        }
+                    }
+                    reponse.success(null)
+                }
+                else -> reponse.notImplemented()
+            }
+        }
     }
 }
