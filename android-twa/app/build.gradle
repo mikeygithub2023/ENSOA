@@ -73,8 +73,8 @@ android {
         //
         // CHAQUE RECONSTRUCTION MONTE CE NUMERO DE 1. Sans quoi Android
         // considere le nouvel APK comme deja installe et ne le remplace pas.
-        versionCode 3003
-        versionName "4.0.0"
+        versionCode 3004
+        versionName "4.0.1"
 
         // The name for the application
         resValue "string", "appName", twaManifest.name

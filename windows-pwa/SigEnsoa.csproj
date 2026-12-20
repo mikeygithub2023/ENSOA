@@ -18,7 +18,7 @@
     <AssemblyName>sig_ensoa</AssemblyName>
     <RootNamespace>SigEnsoa</RootNamespace>
     <ApplicationIcon>..\windows\runner\resources\app_icon.ico</ApplicationIcon>
-    <Version>2.1.0</Version>
+    <Version>2.2.0</Version>
     <Product>SIG ENSOA</Product>
     <Company>Ecole Nationale des Sous-Officiers d'Active</Company>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
