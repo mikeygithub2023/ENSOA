@@ -182,3 +182,42 @@ select n.nspname || '.' || c.relname as objet,
 having c.relrowsecurity is false
     or count(pol.polname) = 0
  order by c.relrowsecurity, objet;
+
+
+-- ----------------------------------------------------------------------------
+-- 4. AUCUNE POLITIQUE NE SE CONTENTE D'UN JETON.
+--
+-- C'est la seule requête du fichier qui soit une ÉPREUVE et non une carte :
+-- elle ne demande aucune interprétation. Son résultat attendu est VIDE, et
+-- toute ligne est un défaut.
+--
+-- Elle cherche les deux prédicats qui ne vérifient rien :
+--   `auth.role() = 'authenticated'`  posséder un jeton quelconque ;
+--   `true`                           la même chose, en plus franc.
+--
+-- POURQUOI ELLE EXISTE. La migration 20260910080000 « Être connecté ne
+-- suffit plus » a converti vingt-deux politiques. Deux lui ont échappé —
+-- `logistique.demande_reparation` et `logistique.panne` — et personne ne
+-- s'en est aperçu pendant trois mois, parce que RIEN NE VÉRIFIAIT SON
+-- PROPRE TRAVAIL. Elles ont été corrigées le 20/12/2026 par la migration
+-- 20261220100000, et ce balayage est passé à zéro ligne ce jour-là.
+--
+-- Une migration qui ferme une porte devrait toujours laisser derrière elle
+-- de quoi prouver qu'elle l'a fermée. C'est ce que fait cette requête-ci.
+-- Passez-la après chaque migration qui touche aux politiques.
+--
+-- ⚠ Noter que `auth.role()` NE VÉRIFIE PAS `actif`, là où
+-- `socle.est_de_l_ecole()` le fait. C'est ce qui rendait ces deux politiques
+-- lisibles par un compte désactivé ou radié, même l'inscription libre
+-- fermée.
+-- ----------------------------------------------------------------------------
+select schemaname || '.' || tablename as objet,
+       policyname,
+       cmd,
+       coalesce(qual, with_check) as expression
+  from pg_policies
+ where schemaname in ('socle', 'scolarite', 'logistique')
+   and (coalesce(qual, '') || ' ' || coalesce(with_check, '') ~ 'auth\.role\(\)'
+        or btrim(coalesce(qual, '')) = 'true'
+        or btrim(coalesce(with_check, '')) = 'true')
+ order by objet, policyname;
