@@ -1,37 +1,55 @@
-import 'dart:typed_data';
-
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart' show networkImage;
 
 import 'package:sig_ensoa/core/erreurs.dart';
+import 'package:sig_ensoa/core/telephone.dart';
 import 'package:sig_ensoa/core/theme.dart' hide AlertLevel, AlertLevelColor;
 import '../../models/absence.dart';
 import '../../models/apprenant.dart';
 import '../../models/classe.dart';
 import '../../models/consultation_medicale.dart';
 import '../../models/controle.dart';
+import '../../models/decoration.dart';
+import '../../models/diplome_personnel.dart';
 import '../../models/division.dart';
+import '../../models/local_disciplinaire.dart';
 import '../../models/matiere.dart';
 import '../../models/note.dart';
+import '../../models/pension.dart';
 import '../../models/permission.dart';
 import 'package:sig_ensoa/modules/scolarite/compat.dart';
+import '../../models/section.dart';
 import '../../models/sous_module.dart';
 import '../../shared/widgets/common.dart';
 import '../../shared/widgets/pdf_preview_dialog.dart';
 import '../matieres/providers/matieres_providers.dart';
 import 'antecedents_medicaux_dialog.dart';
-import 'bulletins_pdf.dart';
-import 'moyennes.dart';
+import 'appreciations_section.dart';
+import 'fiche_apprenant_pdf.dart';
+import 'import_photos.dart';
 import 'pdf_fonts.dart';
+import 'moyennes.dart';
+import 'pension_bilan.dart';
+import 'register_decoration_dialog.dart';
+import 'register_mouvement_dialog.dart';
+import 'verifier_dossier_pension_dialog.dart';
 import 'providers/absences_providers.dart';
 import 'providers/apprenants_providers.dart';
+import 'providers/decorations_providers.dart';
+import 'providers/mouvements_providers.dart';
+import 'providers/pension_providers.dart';
+import 'providers/locaux_disciplinaires_providers.dart';
 import 'providers/consultations_medicales_providers.dart';
 import 'providers/controles_providers.dart';
 import 'providers/permissions_providers.dart';
 import 'providers/sous_modules_providers.dart';
+import 'providers/sport_providers.dart';
 import 'register_apprenant_dialog.dart';
 import 'statistiques_apprenant_section.dart';
 
@@ -44,22 +62,22 @@ String _libelleSexe(String? valeur) => switch (valeur) {
   _ => '—',
 };
 
+/// Une date telle qu'on la lit sur une fiche, ou un tiret.
+String _dateCourte(DateTime? date) =>
+    date == null ? '—' : DateFormat('dd/MM/yyyy').format(date);
+
+/// La date de naissance, suivie de l'âge que l'état nominatif porte en
+/// colonne AGE. L'âge est recalculé ici même : il n'est pas rangé en base.
+String _naissanceEtAge(DateTime? naissance) {
+  if (naissance == null) return '—';
+  final jour = DateFormat('dd/MM/yyyy').format(naissance);
+  final ans = ageEnAnnees(naissance);
+  return ans == null ? jour : '$jour ($ans ans)';
+}
+
 /// Regroupe les chiffres d'un numéro par paires ("0908070405" ->
 /// "09 08 07 04 05") pour l'affichage. Les caractères non numériques
 /// (espaces déjà présents, "RAS", etc.) sont laissés tels quels.
-String _formatPhone(String? value) {
-  if (value == null || value.trim().isEmpty) return '—';
-  final digits = value.replaceAll(RegExp(r'\D'), '');
-  if (digits.isEmpty) return value;
-  final buffer = StringBuffer();
-  for (var i = 0; i < digits.length; i += 2) {
-    if (i > 0) buffer.write(' ');
-    final end = i + 2 > digits.length ? digits.length : i + 2;
-    buffer.write(digits.substring(i, end));
-  }
-  return buffer.toString();
-}
-
 /// Panneau d'identité/carrière d'un apprenant — reprend toutes les rubriques
 /// de la fiche signalétique saisies à l'enregistrement, avec les actions
 /// Modifier/Supprimer, puis ses statistiques personnelles et le détail de
@@ -75,8 +93,141 @@ class ApprenantDetailView extends ConsumerWidget {
 
   final Apprenant apprenant;
   final Division division;
-  final Classe classe;
+
+  /// Hors Formation Continue, une promotion ne se découpe pas : son groupe
+  /// unique porte le nom de la promotion et n'est qu'un détail de la base
+  /// (migration du 21/12/2026). L'élève y est donc dit de sa promotion.
+  String get _libelleClasse =>
+      division.decoupeEnPhases ? 'Classe' : 'Promotion';
+
+  /// La phase ou le stage où il se trouve. Nulle pour le personnel de
+  /// l'école : il n'est pas en formation, et tout ce qui relève du cursus
+  /// — notes, contrôles, statistiques de promotion — disparaît alors de la
+  /// fiche plutôt que de s'y afficher vide.
+  final Classe? classe;
   final bool showActions;
+
+  /// Imprime la fiche : mêmes informations qu'à l'écran, sur une feuille.
+  ///
+  /// La PHOTO N'EST PAS BLOQUANTE. Elle vient du réseau, et le réseau de
+  /// l'école tombe ; une fiche qui refuserait de s'imprimer parce qu'un
+  /// portrait n'a pas pu être téléchargé serait une mauvaise fiche. En cas
+  /// d'échec, le document garde le cadre vide, prêt à recevoir une photo
+  /// collée.
+  ///
+  /// Les DIPLÔMES sont pris à l'état déjà chargé par la fiche, sans nouvelle
+  /// requête : s'ils ne sont pas encore là, on imprime sans plutôt que de
+  /// faire attendre devant un bouton qui ne répond pas.
+  Future<void> _imprimerLaFiche(
+    BuildContext context,
+    WidgetRef ref, {
+    String? classeNom,
+    String? sectionNom,
+    String? photoUrl,
+  }) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final armoiries = pw.MemoryImage(
+        (await rootBundle.load(
+          'assets/images/armoiries_ci.png',
+        )).buffer.asUint8List(),
+      );
+
+      pw.ImageProvider? photo;
+      if (photoUrl != null) {
+        try {
+          photo = await networkImage(photoUrl);
+        } catch (_) {
+          // Voir le commentaire ci-dessus : on imprime sans la photo.
+        }
+      }
+
+      final diplomes = apprenant.aUnEtatNominatif
+          ? (ref.read(diplomesPersonnelProvider(apprenant.id)).value ??
+                const <DiplomePersonnel>[])
+          : const <DiplomePersonnel>[];
+
+      final doc = buildFicheApprenantPdf(
+        apprenant,
+        armoiries: armoiries,
+        theme: await chargerThemePdf(),
+        diplomes: diplomes,
+        classeNom: classeNom,
+        libelleClasse: _libelleClasse,
+        sectionNom: sectionNom,
+        divisionNom: division.nom,
+        photo: photo,
+      );
+      final bytes = await doc.save();
+      if (!context.mounted) return;
+      await showPdfPreviewDialog(context, bytes);
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Erreur : ${messageErreur(e)}'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    }
+  }
+
+  /// Pose une photo sur cette fiche, directement.
+  ///
+  /// Le formulaire de modification sait le faire, mais il faut l'ouvrir,
+  /// traverser ses cinq étapes et tout réenregistrer pour un seul visage.
+  /// Ici, on choisit le fichier et c'est fait.
+  Future<void> _importerLaPhoto(BuildContext context, WidgetRef ref) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final choix = await FilePicker.platform.pickFiles(
+        type: FileType.image,
+        withData: true,
+      );
+      if (choix == null) return;
+      final fichier = choix.files.single;
+      final octets = fichier.bytes;
+      if (octets == null) return;
+      // Même limite que l'import en masse : le dépôt de l'école est le
+      // même, et une photo de fiche n'a pas besoin de plus.
+      if (octets.lengthInBytes > poidsMaxPhoto) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              'Photo trop lourde (${formatPoids(octets.lengthInBytes)}) : '
+              '${formatPoids(poidsMaxPhoto)} au plus.',
+            ),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+        return;
+      }
+      await ref
+          .read(apprenantsRepositoryProvider)
+          .poserPhoto(
+            apprenantId: apprenant.id,
+            bytes: octets,
+            fileName: fichier.name,
+          );
+      // Le chemin ne change pas quand l'extension est la même : c'est
+      // l'URL signée qu'il faut refaire, sinon l'écran garde l'ancienne.
+      ref.invalidate(apprenantsListProvider);
+      ref.invalidate(apprenantByIdProvider(apprenant.id));
+      ref.invalidate(apprenantPhotoUrlProvider);
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Photo posée.'),
+          backgroundColor: AppColors.success,
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Photo refusée : ${messageErreur(e)}'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    }
+  }
 
   Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
     final messenger = ScaffoldMessenger.of(context);
@@ -135,17 +286,41 @@ class ApprenantDetailView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final diplomesAsync = ref.watch(apprenantDiplomesProvider(apprenant.id));
+    // Les diplômes militaires et civils, autant qu'il en a — seulement pour
+    // une fiche qui tient un état nominatif.
+    final diplomesPersonnel = apprenant.aUnEtatNominatif
+        ? ref.watch(diplomesPersonnelProvider(apprenant.id))
+        : null;
     final permissionsAsync = ref.watch(
       permissionsByApprenantProvider(apprenant.id),
     );
     final absencesAsync = ref.watch(absencesByApprenantProvider(apprenant.id));
+    final locauxAsync = ref.watch(
+      locauxDisciplinairesByApprenantProvider(apprenant.id),
+    );
     final consultationsAsync = ref.watch(
       consultationsMedicalesByApprenantProvider(apprenant.id),
     );
     final notesAsync = ref.watch(notesByApprenantProvider(apprenant.id));
-    final controlesAsync = ref.watch(controlesByClasseProvider(classe.id));
+    // Le personnel n'a ni phase ni notes : on ne va pas chercher pour lui
+    // ce qui n'existe pas.
+    final classe = this.classe;
+    final controlesAsync = classe == null
+        ? null
+        : ref.watch(controlesByClasseProvider(classe.id));
     final matieresAsync = ref.watch(matieresCatalogueProvider);
-    final sousModulesAsync = ref.watch(sousModulesByClasseProvider(classe.id));
+    final sousModulesAsync = classe == null
+        ? null
+        : ref.watch(sousModulesByClasseProvider(classe.id));
+    final sectionNom = apprenant.sectionId == null
+        ? null
+        : (ref.watch(sectionsListProvider).value ?? const <Section>[])
+              .where((s) => s.id == apprenant.sectionId)
+              .firstOrNull
+              ?.nom;
+    final performancesAsync = ref.watch(
+      performancesApprenantProvider(apprenant.id),
+    );
     final photoPath = apprenant.photoPath;
     final photoUrlAsync = photoPath == null
         ? null
@@ -195,12 +370,27 @@ class ApprenantDetailView extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    Text(
-                      '${apprenant.matricule ?? "Sans matricule"} · ${division.nom}',
-                      style: const TextStyle(
-                        color: AppColors.inkMuted,
-                        fontSize: 13,
-                      ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _Matricule(
+                          apprenant: apprenant,
+                          siAbsent: 'Sans matricule',
+                          style: const TextStyle(
+                            color: AppColors.inkMuted,
+                            fontSize: 13,
+                          ),
+                        ),
+                        Flexible(
+                          child: Text(
+                            ' · ${division.nom}',
+                            style: const TextStyle(
+                              color: AppColors.inkMuted,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -210,6 +400,18 @@ class ApprenantDetailView extends ConsumerWidget {
                 level: apprenant.statut == ApprenantStatut.actif
                     ? AlertLevel.success
                     : AlertLevel.warning,
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                icon: const Icon(Icons.print_outlined),
+                tooltip: 'Imprimer la fiche',
+                onPressed: () => _imprimerLaFiche(
+                  context,
+                  ref,
+                  classeNom: classe?.nom,
+                  sectionNom: sectionNom,
+                  photoUrl: photoUrlAsync?.value,
+                ),
               ),
               if (canSeeAntecedents) ...[
                 const SizedBox(width: 8),
@@ -224,6 +426,13 @@ class ApprenantDetailView extends ConsumerWidget {
               ],
               if (showActions) ...[
                 const SizedBox(width: 8),
+                IconButton(
+                  icon: const Icon(Icons.add_a_photo_outlined),
+                  tooltip: apprenant.photoPath == null
+                      ? 'Importer la photo'
+                      : 'Remplacer la photo',
+                  onPressed: () => _importerLaPhoto(context, ref),
+                ),
                 IconButton(
                   icon: const Icon(Icons.edit_outlined),
                   tooltip: 'Modifier',
@@ -260,16 +469,39 @@ class ApprenantDetailView extends ConsumerWidget {
                           const SectionHeader(title: 'Carrière'),
                           const SizedBox(height: 10),
                           _InfoRow(label: 'Type', value: apprenant.type.label),
-                          _InfoRow(
-                            label: apprenant.type == ApprenantType.eleve
-                                ? 'Classe'
-                                : 'Stage',
-                            value: classe.nom,
-                          ),
+                          if (classe != null)
+                            _InfoRow(
+                              label: apprenant.type == ApprenantType.eleve
+                                  ? _libelleClasse
+                                  : 'Stage',
+                              value: classe.nom,
+                            ),
+                          // La section ne concerne que les élèves : ni le
+                          // stagiaire ni le personnel n'en ont une, et la
+                          // ligne resterait vide pour eux.
+                          if (apprenant.type == ApprenantType.eleve)
+                            _InfoRow(
+                              label: 'Section',
+                              value: sectionNom ?? 'Non affecté',
+                            ),
                           _InfoRow(
                             label: 'Grade',
                             value: apprenant.grade ?? '—',
                           ),
+                          // L'état nominatif de la DORH. Il ne paraît que
+                          // sur les fiches qui en relèvent : une fiche
+                          // d'élève n'a pas à montrer quinze tirets.
+                          if (apprenant.aUnEtatNominatif) ...[
+                            _InfoRow(
+                              label: 'Catégorie',
+                              value:
+                                  libelleCategorie(apprenant.categorie) ?? '—',
+                            ),
+                            _InfoRow(
+                              label: 'Code grade DORH',
+                              value: apprenant.codeGrade?.toString() ?? '—',
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -296,19 +528,19 @@ class ApprenantDetailView extends ConsumerWidget {
                                   children: [
                                     _InfoRow(
                                       label: 'Téléphone',
-                                      value: _formatPhone(apprenant.telephone),
+                                      value: telephoneLisible(
+                                        apprenant.telephone,
+                                      ),
                                     ),
                                     _InfoRow(
                                       label: 'Sexe',
                                       value: _libelleSexe(apprenant.sexe),
                                     ),
                                     _InfoRow(
-                                      label: 'Née le',
-                                      value: apprenant.dateNaissance == null
-                                          ? '—'
-                                          : DateFormat(
-                                              'dd/MM/yyyy',
-                                            ).format(apprenant.dateNaissance!),
+                                      label: 'Né(e) le',
+                                      value: _naissanceEtAge(
+                                        apprenant.dateNaissance,
+                                      ),
                                     ),
                                     _InfoRow(
                                       label: 'Lieu de naissance',
@@ -331,6 +563,101 @@ class ApprenantDetailView extends ConsumerWidget {
               ],
             ),
           ),
+          // Ce que la DORH tient d'un militaire : où il sert, et depuis
+          // quand. Absent des fiches qui n'en relèvent pas.
+          if (apprenant.aUnEtatNominatif) ...[
+            const SizedBox(height: 20),
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SectionHeader(title: 'Affectation'),
+                            const SizedBox(height: 16),
+                            _InfoRow(
+                              label: 'Unité d\'appartenance',
+                              value: apprenant.unite ?? '—',
+                            ),
+                            _InfoRow(
+                              label: 'Position statutaire',
+                              value: apprenant.positionStatutaire ?? '—',
+                            ),
+                            _InfoRow(
+                              label: 'Service d\'affectation',
+                              value: apprenant.serviceAffectation ?? '—',
+                            ),
+                            _InfoRow(
+                              label: 'Emploi tenu',
+                              value: apprenant.emploiTenu ?? '—',
+                            ),
+                            _InfoRow(
+                              label: 'Arrivée dans l\'unité',
+                              value: _dateCourte(apprenant.dateArriveeUnite),
+                            ),
+                            // La colonne DUREE EN UNITE, recalculée à
+                            // l'ouverture comme l'âge.
+                            _InfoRow(
+                              label: 'Durée en unité',
+                              value:
+                                  dureeEnUnite(apprenant.dateArriveeUnite) ??
+                                  '—',
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 20),
+                  Expanded(
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SectionHeader(title: 'Carrière militaire'),
+                            const SizedBox(height: 16),
+                            _InfoRow(
+                              label: 'Mécano',
+                              value: apprenant.numeroMecano ?? '—',
+                            ),
+                            _InfoRow(
+                              label: 'Matricule',
+                              value: '',
+                              enfant: _Matricule(
+                                apprenant: apprenant,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            _InfoRow(
+                              label: 'Début de service',
+                              value: _dateCourte(apprenant.dateDebutService),
+                            ),
+                            _InfoRow(
+                              label: 'Nomination au grade',
+                              value: _dateCourte(apprenant.dateNomination),
+                            ),
+                            _InfoRow(
+                              label: 'Départ à la retraite',
+                              value: _dateCourte(apprenant.dateRetraite),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
           IntrinsicHeight(
             child: Row(
@@ -390,7 +717,7 @@ class ApprenantDetailView extends ConsumerWidget {
                           ),
                           _InfoRow(
                             label: 'Contact(s)',
-                            value: _formatPhone(apprenant.urgenceContact),
+                            value: telephoneLisible(apprenant.urgenceContact),
                           ),
                           _InfoRow(
                             label: 'Taille / Poids',
@@ -410,6 +737,68 @@ class ApprenantDetailView extends ConsumerWidget {
               ],
             ),
           ),
+          // Le brevet militaire et la régie qui paie : deux rubriques de
+          // l'état nominatif que la fiche d'école ne connaissait pas.
+          if (apprenant.aUnEtatNominatif) ...[
+            const SizedBox(height: 20),
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SectionHeader(title: 'Formation militaire'),
+                            const SizedBox(height: 16),
+                            _ListeDeDiplomes(
+                              diplomes: diplomesPersonnel,
+                              nature: NatureDiplome.militaire,
+                              libelle: 'Diplôme militaire',
+                            ),
+                            _InfoRow(
+                              label: 'Domaine de spécialité',
+                              value: apprenant.domaine ?? '—',
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 20),
+                  Expanded(
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SectionHeader(title: 'Solde et régie'),
+                            const SizedBox(height: 16),
+                            _InfoRow(
+                              label: 'Matricule solde',
+                              value: apprenant.matriculeSolde ?? '—',
+                            ),
+                            _InfoRow(
+                              label: 'Régie DORH',
+                              value: apprenant.regieDorh ?? '—',
+                            ),
+                            _InfoRow(
+                              label: 'Régie solde',
+                              value: apprenant.regieSolde ?? '—',
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
           Card(
             child: Padding(
@@ -419,12 +808,27 @@ class ApprenantDetailView extends ConsumerWidget {
                 children: [
                   const SectionHeader(title: 'Formation civile'),
                   const SizedBox(height: 16),
+                  if (diplomesPersonnel != null) ...[
+                    _ListeDeDiplomes(
+                      diplomes: diplomesPersonnel,
+                      nature: NatureDiplome.civil,
+                      libelle: 'Diplôme civil',
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                   diplomesAsync.when(
+                    // Sans pastille, la carte annonçait « Aucun diplôme
+                    // renseigné » — au-dessus d'une ligne qui en nommait un.
+                    // Le message ne paraît plus que si rien n'est renseigné
+                    // nulle part ; autrement les lignes parlent seules.
                     data: (diplomes) => diplomes.isEmpty
-                        ? const Text(
-                            'Aucun diplôme renseigné.',
-                            style: TextStyle(color: AppColors.inkMuted),
-                          )
+                        ? (apprenant.aUneFormationCivile ||
+                                  diplomesPersonnel != null
+                              ? const SizedBox.shrink()
+                              : const Text(
+                                  'Aucun diplôme renseigné.',
+                                  style: TextStyle(color: AppColors.inkMuted),
+                                ))
                         : Wrap(
                             spacing: 8,
                             runSpacing: 8,
@@ -456,16 +860,43 @@ class ApprenantDetailView extends ConsumerWidget {
               ),
             ),
           ),
+          // La colonne OBS de l'état nominatif. Elle est vide neuf fois sur
+          // dix : une carte qui ne dirait rien ne mérite pas sa place.
+          // Sur une fiche de personnel, elle paraît toujours : l'école veut
+          // voir chaque colonne de l'état, même vide.
+          if (apprenant.aUnEtatNominatif ||
+              (apprenant.observations ?? '').trim().isNotEmpty) ...[
+            const SizedBox(height: 20),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SectionHeader(title: 'Observations'),
+                    const SizedBox(height: 16),
+                    Text(
+                      (apprenant.observations ?? '').trim().isEmpty
+                          ? '—'
+                          : apprenant.observations!.trim(),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
-          const SectionHeader(title: 'Statistiques personnelles'),
-          const SizedBox(height: 4),
-          const Text(
-            'Situation de l\'apprenant dans sa promotion — les listes qui '
-            'suivent en donnent le détail.',
-            style: TextStyle(color: AppColors.inkMuted, fontSize: 13),
-          ),
-          const SizedBox(height: 12),
-          StatistiquesApprenantSection(apprenant: apprenant, classe: classe),
+          if (classe != null) ...[
+            const SectionHeader(title: 'Statistiques personnelles'),
+            const SizedBox(height: 4),
+            const Text(
+              'Situation de l\'apprenant dans sa promotion — les listes qui '
+              'suivent en donnent le détail.',
+              style: TextStyle(color: AppColors.inkMuted, fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            StatistiquesApprenantSection(apprenant: apprenant, classe: classe),
+          ],
           const SizedBox(height: 20),
           const SectionHeader(title: 'Permissions'),
           const SizedBox(height: 12),
@@ -523,6 +954,37 @@ class ApprenantDetailView extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 20),
+          // Les punitions tiennent leur propre rubrique : une faute punie
+          // n'est pas une absence constatée, et la confondre avec elle
+          // efface ce qui distingue les deux.
+          const SectionHeader(title: 'Locaux disciplinaires'),
+          const SizedBox(height: 12),
+          locauxAsync.when(
+            data: (sejours) => sejours.isEmpty
+                ? const EmptyState(
+                    message: 'Aucune punition enregistrée.',
+                    icon: Icons.gavel_outlined,
+                  )
+                : Column(
+                    children: [
+                      for (final s in sejours) ...[
+                        _LocalDisciplinaireTile(sejour: s),
+                        const SizedBox(height: 8),
+                      ],
+                    ],
+                  ),
+            loading: () => const Center(
+              child: Padding(
+                padding: EdgeInsets.all(12),
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+            error: (error, _) => EmptyState(
+              message: 'Erreur de chargement : ${messageErreur(error)}',
+              icon: Icons.error_outline,
+            ),
+          ),
+          const SizedBox(height: 20),
           const SectionHeader(title: 'Consultations médicales'),
           const SizedBox(height: 12),
           consultationsAsync.when(
@@ -550,27 +1012,67 @@ class ApprenantDetailView extends ConsumerWidget {
               icon: Icons.error_outline,
             ),
           ),
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              const Expanded(child: SectionHeader(title: 'Notes')),
-              _ImprimerBulletinButton(
-                apprenant: apprenant,
-                classe: classe,
-                division: division,
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          controlesAsync.when(
-            data: (controles) => notesAsync.when(
-              data: (notes) => matieresAsync.when(
-                data: (matieres) => _NotesSummary(
-                  classe: classe,
-                  controles: controles,
-                  notes: notes,
-                  matieres: matieres,
-                  sousModules: sousModulesAsync.value ?? const [],
+          // Trois rubriques du personnel, et de lui seul.
+          //
+          // Le dossier de pension et les décorations relèvent des ressources
+          // humaines, comme leurs onglets : un élève ne part pas à la
+          // retraite depuis l'école, et on ne décore pas une promotion en
+          // cours d'instruction. Le journal des mouvements suit la même
+          // règle — un élève change de phase, pas de service.
+          if (apprenant.tientDeLaCarriere) ...[
+            const SizedBox(height: 20),
+            const SectionHeader(title: 'Dossier de pension'),
+            const SizedBox(height: 12),
+            _DossierPensionSection(apprenant: apprenant),
+            const SizedBox(height: 20),
+            const SectionHeader(title: 'Décorations'),
+            const SizedBox(height: 12),
+            _DecorationsSection(apprenant: apprenant, peutEcrire: showActions),
+            const SizedBox(height: 20),
+            const SectionHeader(title: 'Mouvements'),
+            const SizedBox(height: 12),
+            _MouvementsSection(apprenant: apprenant, peutEcrire: showActions),
+          ],
+          // Les appréciations hebdomadaires suivent une scolarité : elles
+          // sont à l'élève et au stagiaire, et le personnel n'en a pas.
+          // C'est l'exact envers des trois rubriques de carrière.
+          if (!apprenant.tientDeLaCarriere) ...[
+            const SizedBox(height: 20),
+            const SectionHeader(title: 'Appréciations'),
+            const SizedBox(height: 4),
+            Text(
+              "Ce que les notes ne disent pas : la tenue, la discipline, "
+              "l'esprit de corps, semaine après semaine.",
+              style: TextStyle(color: AppColors.inkMuted),
+            ),
+            const SizedBox(height: 12),
+            AppreciationsSection(apprenant: apprenant, peutEcrire: showActions),
+          ],
+          if (classe != null) ...[
+            const SizedBox(height: 20),
+            const SectionHeader(title: 'Notes'),
+            const SizedBox(height: 12),
+            controlesAsync!.when(
+              data: (controles) => notesAsync.when(
+                data: (notes) => matieresAsync.when(
+                  data: (matieres) => _NotesSummary(
+                    classe: classe,
+                    controles: controles,
+                    notes: notes,
+                    matieres: matieres,
+                    sousModules: sousModulesAsync?.value ?? const [],
+                    performances: performancesAsync.value ?? const {},
+                  ),
+                  loading: () => const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(12),
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
+                  error: (error, _) => EmptyState(
+                    message: 'Erreur de chargement : ${messageErreur(error)}',
+                    icon: Icons.error_outline,
+                  ),
                 ),
                 loading: () => const Center(
                   child: Padding(
@@ -594,17 +1096,7 @@ class ApprenantDetailView extends ConsumerWidget {
                 icon: Icons.error_outline,
               ),
             ),
-            loading: () => const Center(
-              child: Padding(
-                padding: EdgeInsets.all(12),
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            ),
-            error: (error, _) => EmptyState(
-              message: 'Erreur de chargement : ${messageErreur(error)}',
-              icon: Icons.error_outline,
-            ),
-          ),
+          ],
         ],
       ),
     );
@@ -658,11 +1150,112 @@ class _PhotoField extends StatelessWidget {
   }
 }
 
+/// Les diplômes d'une nature, un par ligne avec sa date d'obtention.
+class _ListeDeDiplomes extends StatelessWidget {
+  const _ListeDeDiplomes({
+    required this.diplomes,
+    required this.nature,
+    required this.libelle,
+  });
+
+  final AsyncValue<List<DiplomePersonnel>>? diplomes;
+  final NatureDiplome nature;
+  final String libelle;
+
+  @override
+  Widget build(BuildContext context) {
+    final etat = diplomes;
+    if (etat == null) return const SizedBox.shrink();
+    return etat.when(
+      loading: () => const SizedBox(
+        height: 20,
+        width: 20,
+        child: CircularProgressIndicator(strokeWidth: 2),
+      ),
+      error: (_, _) => _InfoRow(label: libelle, value: '—'),
+      data: (tous) {
+        final liste = diplomesDeNature(tous, nature);
+        if (liste.isEmpty) return _InfoRow(label: libelle, value: '—');
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var i = 0; i < liste.length; i++)
+              _InfoRow(
+                label: i == 0
+                    ? (liste.length > 1 ? '${libelle}s' : libelle)
+                    : '',
+                value: liste[i].obtenuLe == null
+                    ? liste[i].intitule
+                    : '${liste[i].intitule} — obtenu le '
+                          '${_dateCourte(liste[i].obtenuLe)}',
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Le matricule, ou « S/M » pour un officier, avec un œil qui le montre le
+/// temps qu'on en a besoin. Rien n'est gardé : rouvrir la fiche le remasque.
+class _Matricule extends StatefulWidget {
+  const _Matricule({required this.apprenant, this.style, this.siAbsent = '—'});
+
+  final Apprenant apprenant;
+  final TextStyle? style;
+  final String siAbsent;
+
+  @override
+  State<_Matricule> createState() => _MatriculeState();
+}
+
+class _MatriculeState extends State<_Matricule> {
+  bool _visible = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final a = widget.apprenant;
+    if (!a.matriculeSecret) {
+      return Text(a.matricule ?? widget.siAbsent, style: widget.style);
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          _visible ? a.matricule! : mentionMatriculeSecret,
+          style: widget.style,
+        ),
+        const SizedBox(width: 4),
+        InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => setState(() => _visible = !_visible),
+          child: Tooltip(
+            message: _visible ? 'Masquer le matricule' : 'Voir le matricule',
+            child: Padding(
+              padding: const EdgeInsets.all(2),
+              child: Icon(
+                _visible
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                size: 16,
+                color: AppColors.inkMuted,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _InfoRow extends StatelessWidget {
-  const _InfoRow({required this.label, required this.value});
+  const _InfoRow({required this.label, required this.value, this.enfant});
 
   final String label;
   final String value;
+
+  /// Remplace [value] quand la valeur ne se dit pas en texte seul.
+  final Widget? enfant;
 
   @override
   Widget build(BuildContext context) {
@@ -679,12 +1272,102 @@ class _InfoRow extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: Text(
-              value,
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
+            child:
+                enfant ??
+                Text(
+                  value,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Le journal des mouvements de ce militaire : d'où il vient, où il est.
+class _MouvementsSection extends ConsumerWidget {
+  const _MouvementsSection({required this.apprenant, required this.peutEcrire});
+
+  final Apprenant apprenant;
+  final bool peutEcrire;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mouvementsAsync = ref.watch(
+      mouvementsByApprenantProvider(apprenant.id),
+    );
+    final fmt = DateFormat('dd/MM/yyyy');
+
+    return mouvementsAsync.when(
+      data: (mouvements) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (apprenant.statut == ApprenantStatut.reverse)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                'Reversé${(apprenant.unite ?? '').isEmpty ? '' : ' à ${apprenant.unite}'}'
+                ' : ne compte plus dans l\'effectif de l\'école.',
+                style: const TextStyle(
+                  color: AppColors.warning,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          if (mouvements.isEmpty)
+            const EmptyState(
+              message: 'Aucun mouvement inscrit.',
+              icon: Icons.swap_horiz_rounded,
+            )
+          else
+            for (final m in mouvements) ...[
+              Card(
+                child: ListTile(
+                  dense: true,
+                  leading: const Icon(
+                    Icons.swap_horiz_rounded,
+                    color: AppColors.blueDeep,
+                  ),
+                  title: Text(
+                    '${m.nature.libelle} — le ${fmt.format(m.dateEffet)}',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    [
+                      ?m.trajet,
+                      if ((m.reference ?? '').trim().isNotEmpty)
+                        m.reference!.trim(),
+                      if ((m.observation ?? '').trim().isNotEmpty)
+                        m.observation!.trim(),
+                    ].join(' · '),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+          if (peutEcrire)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: () =>
+                    showRegisterMouvementDialog(context, apprenant: apprenant),
+                icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                label: const Text('Enregistrer un mouvement'),
+              ),
+            ),
+        ],
+      ),
+      loading: () => const Center(
+        child: Padding(
+          padding: EdgeInsets.all(12),
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      ),
+      error: (error, _) => EmptyState(
+        message: 'Erreur de chargement : ${messageErreur(error)}',
+        icon: Icons.error_outline,
       ),
     );
   }
@@ -741,6 +1424,62 @@ class _PermissionTile extends StatelessWidget {
             ),
             const SizedBox(width: 16),
             StatusChip(label: statut.label, level: level),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LocalDisciplinaireTile extends StatelessWidget {
+  const _LocalDisciplinaireTile({required this.sejour});
+
+  final LocalDisciplinaire sejour;
+
+  @override
+  Widget build(BuildContext context) {
+    final fmt = DateFormat('dd/MM/yyyy');
+    final fin = sejour.dateSortie ?? sejour.dateFinPrevue;
+
+    return Material(
+      color: AppColors.blueMist,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        side: const BorderSide(color: AppColors.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${fmt.format(sejour.dateDebut)} → ${fmt.format(fin)} · '
+                    '${sejour.jours} jour${sejour.jours > 1 ? 's' : ''}',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    sejour.motif +
+                        (sejour.autorite != null
+                            ? ' · ${sejour.autorite}'
+                            : ''),
+                    style: const TextStyle(
+                      color: AppColors.inkMuted,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 16),
+            StatusChip(
+              label: sejour.enCours ? 'Aux arrêts' : 'Sorti',
+              level: sejour.enCours ? AlertLevel.warning : AlertLevel.info,
+            ),
           ],
         ),
       ),
@@ -855,6 +1594,7 @@ class _NotesSummary extends StatelessWidget {
     required this.notes,
     required this.matieres,
     required this.sousModules,
+    required this.performances,
   });
 
   final Classe classe;
@@ -862,6 +1602,10 @@ class _NotesSummary extends StatelessWidget {
   final List<Note> notes;
   final List<Matiere> matieres;
   final List<SousModule> sousModules;
+
+  /// Ce que l'apprenant a réalisé à chaque séance sportive, mis en forme,
+  /// par sous-module. Vide tant que le module Sport n'a rien pour lui.
+  final Map<String, String> performances;
 
   @override
   Widget build(BuildContext context) {
@@ -919,6 +1663,7 @@ class _NotesSummary extends StatelessWidget {
               sousModules: sousModules
                   .where((s) => s.moduleId == controle.id)
                   .toList(),
+              performances: performances,
             ),
             const SizedBox(height: 12),
           ],
@@ -964,11 +1709,16 @@ class _ModuleNotesGroup extends StatelessWidget {
     required this.module,
     required this.notes,
     required this.sousModules,
+    this.performances = const {},
   });
 
   final Controle module;
   final List<Note> notes;
   final List<SousModule> sousModules;
+
+  /// Renseigné pour le module Sport : la performance réalisée à chaque
+  /// séance, à lire sous son nom.
+  final Map<String, String> performances;
 
   @override
   Widget build(BuildContext context) {
@@ -1013,6 +1763,7 @@ class _ModuleNotesGroup extends StatelessWidget {
                     sousModulesById[note.sousModuleId]?.nom ??
                     'Sous-module inconnu',
                 note: note,
+                detail: performances[note.sousModuleId],
               ),
               const SizedBox(height: 8),
             ],
@@ -1074,10 +1825,14 @@ class _ControleNotesGroup extends StatelessWidget {
 }
 
 class _NoteTile extends StatelessWidget {
-  const _NoteTile({required this.label, required this.note});
+  const _NoteTile({required this.label, required this.note, this.detail});
 
   final String label;
   final Note note;
+
+  /// Une ligne sous le nom : pour une séance sportive, la performance
+  /// réalisée. La note en est tirée par le barème, elle ne la remplace pas.
+  final String? detail;
 
   @override
   Widget build(BuildContext context) {
@@ -1093,9 +1848,24 @@ class _NoteTile extends StatelessWidget {
         child: Row(
           children: [
             Expanded(
-              child: Text(
-                label,
-                style: const TextStyle(fontWeight: FontWeight.w700),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  if (detail != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      detail!,
+                      style: const TextStyle(
+                        color: AppColors.inkMuted,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
             const SizedBox(width: 16),
@@ -1110,131 +1880,156 @@ class _NoteTile extends StatelessWidget {
   }
 }
 
-/// Imprime le bulletin de cet apprenant, en ne prenant en compte que les
-/// contrôles cochés par l'administrateur pour sa classe/stage (menu
-/// "Bulletins" — voir [Controle.inclusBulletin]).
-class _ImprimerBulletinButton extends ConsumerStatefulWidget {
-  const _ImprimerBulletinButton({
+/// Où en est le dossier de pension de ce militaire, et par quoi l'ouvrir.
+///
+/// La fiche ne refait pas la liste des pièces — c'est l'écran de
+/// vérification qui la tient. Elle dit l'essentiel : ce qui manque, et
+/// quand l'intéressé part.
+class _DossierPensionSection extends ConsumerWidget {
+  const _DossierPensionSection({required this.apprenant});
+
+  final Apprenant apprenant;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final piecesAsync = ref.watch(piecesPensionProvider);
+    final lignesAsync = ref.watch(
+      lignesPensionByApprenantProvider(apprenant.id),
+    );
+    final profil = ref.watch(currentProfileProvider).value;
+    final peutEcrire =
+        profil?.role == AppRole.admin || profil?.role == AppRole.chefDivision;
+
+    final pieces = piecesPour(
+      piecesAsync.value ?? const <PiecePension>[],
+      situationMatrimoniale: apprenant.situationMatrimoniale,
+      nombreEnfants: apprenant.nombreEnfants,
+    );
+    final lignes = lignesAsync.value ?? const <LignePension>[];
+    if (piecesAsync.isLoading || lignesAsync.isLoading) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(12),
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      );
+    }
+    final bilan = bilanDuDossier(pieces: pieces, lignes: lignes);
+
+    return Card(
+      child: ListTile(
+        onTap: () => showVerifierDossierPensionDialog(
+          context,
+          apprenant: apprenant,
+          peutEcrire: peutEcrire,
+        ),
+        leading: const Icon(
+          Icons.folder_shared_outlined,
+          color: AppColors.blueDeep,
+        ),
+        title: Text(bilan.libelle),
+        subtitle: Text(
+          [
+            if (bilan.etat != EtatDossier.sansCatalogue)
+              '${bilan.verifiees} pièce(s) vérifiée(s) sur '
+                  '${bilan.piecesActives}',
+            apprenant.dateRetraite == null
+                ? 'Retraite non renseignée'
+                : 'Retraite le '
+                      '${DateFormat('dd/MM/yyyy').format(apprenant.dateRetraite!)}',
+          ].join(' · '),
+          style: const TextStyle(fontSize: 12),
+        ),
+        trailing: const Icon(Icons.chevron_right, color: AppColors.inkMuted),
+      ),
+    );
+  }
+}
+
+/// Ce que porte ce militaire.
+class _DecorationsSection extends ConsumerWidget {
+  const _DecorationsSection({
     required this.apprenant,
-    required this.classe,
-    required this.division,
+    required this.peutEcrire,
   });
 
   final Apprenant apprenant;
-  final Classe classe;
-  final Division division;
+  final bool peutEcrire;
 
   @override
-  ConsumerState<_ImprimerBulletinButton> createState() =>
-      _ImprimerBulletinButtonState();
-}
+  Widget build(BuildContext context, WidgetRef ref) {
+    final recuesAsync = ref.watch(
+      decorationsRecuesByApprenantProvider(apprenant.id),
+    );
+    final catalogue = {
+      for (final d
+          in ref.watch(catalogueDecorationsProvider).value ??
+              const <TypeDecoration>[])
+        d.id: d,
+    };
 
-class _ImprimerBulletinButtonState
-    extends ConsumerState<_ImprimerBulletinButton> {
-  bool _printing = false;
-
-  Future<void> _print() async {
-    if (_printing) return;
-    setState(() => _printing = true);
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      // Le bulletin d'un élève porte sur toute sa promotion, phases
-      // réunies : ses notes s'y répartissent, et n'en imprimer qu'une
-      // donnerait un bulletin partiel. Un stagiaire, lui, n'a que son
-      // stage.
-      final promotionId = widget.classe.promotionId;
-      final phases = promotionId == null
-          ? [widget.classe]
-          : (await ref.read(
-              classesListProvider.future,
-            )).where((c) => c.promotionId == promotionId).toList();
-      final promotion = promotionId == null
-          ? null
-          : (await ref.read(
-              promotionsListProvider.future,
-            )).where((p) => p.id == promotionId).firstOrNull;
-
-      final controles = <Controle>[];
-      final sousModules = <SousModule>[];
-      for (final phase in phases) {
-        controles.addAll(
-          await ref.read(controlesByClasseProvider(phase.id).future),
-        );
-        sousModules.addAll(
-          await ref.read(sousModulesRepositoryProvider).fetchByClasse(phase.id),
-        );
-      }
-      final included = controles.where((c) => c.inclusBulletin).toList();
-      if (included.isEmpty) {
-        messenger.showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Aucun contrôle coché pour le calcul des bulletins (menu Bulletins).',
+    return recuesAsync.when(
+      data: (recues) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (recues.isEmpty)
+            const EmptyState(
+              message: 'Aucune décoration inscrite.',
+              icon: Icons.military_tech_outlined,
+            )
+          else
+            for (final r in recues) ...[
+              Card(
+                child: ListTile(
+                  dense: true,
+                  leading: const Icon(
+                    Icons.military_tech_outlined,
+                    color: AppColors.blueDeep,
+                  ),
+                  title: Text(
+                    catalogue[r.decorationId]?.libelle ??
+                        'Décoration retirée du catalogue',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    [
+                      r.dateAttribution == null
+                          ? 'Date non renseignée'
+                          : 'Le '
+                                '${DateFormat('dd/MM/yyyy').format(r.dateAttribution!)}',
+                      if (r.echelon != null && r.echelon!.trim().isNotEmpty)
+                        r.echelon!.trim(),
+                      if (r.reference != null && r.reference!.trim().isNotEmpty)
+                        r.reference!.trim(),
+                    ].join(' · '),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+          if (peutEcrire)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: () =>
+                    showRegisterDecorationDialog(context, apprenant: apprenant),
+                icon: const Icon(Icons.military_tech_outlined, size: 18),
+                label: const Text('Inscrire une décoration'),
+              ),
             ),
-            backgroundColor: AppColors.danger,
-          ),
-        );
-        return;
-      }
-      final notes = await ref.read(
-        notesByApprenantProvider(widget.apprenant.id).future,
-      );
-      final matieres = await ref.read(matieresCatalogueProvider.future);
-      final matiereModules = await ref.read(matiereModulesProvider.future);
-      final photoPath = widget.apprenant.photoPath;
-      Uint8List? photo;
-      if (photoPath != null) {
-        try {
-          photo = await ref
-              .read(apprenantsRepositoryProvider)
-              .downloadPhoto(photoPath);
-        } catch (_) {
-          // Pas de photo affichable -> cadre vide dans le PDF.
-        }
-      }
-      final armoiries = (await rootBundle.load(
-        'assets/images/armoiries_ci.png',
-      )).buffer.asUint8List();
-      final doc = buildBulletinsPdf(
-        [
-          BulletinPrintData(
-            apprenant: widget.apprenant,
-            classe: widget.classe,
-            division: widget.division,
-            promotion: promotion,
-            phases: promotion == null ? const [] : phases,
-            controles: included,
-            notes: notes,
-            matieres: matieres,
-            matiereModules: matiereModules,
-            sousModules: sousModules,
-            photo: photo,
-          ),
         ],
-        armoiries: armoiries,
-        theme: await chargerThemePdf(),
-      );
-      final bytes = await doc.save();
-      if (!mounted) return;
-      await showPdfPreviewDialog(context, bytes);
-    } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('Erreur : ${messageErreur(e)}'),
-          backgroundColor: AppColors.danger,
+      ),
+      loading: () => const Center(
+        child: Padding(
+          padding: EdgeInsets.all(12),
+          child: CircularProgressIndicator(strokeWidth: 2),
         ),
-      );
-    } finally {
-      if (mounted) setState(() => _printing = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return OutlinedButton.icon(
-      onPressed: _printing ? null : _print,
-      icon: const Icon(Icons.print_outlined, size: 18),
-      label: const Text('Imprimer le bulletin'),
+      ),
+      error: (error, _) => EmptyState(
+        message: 'Erreur de chargement : ${messageErreur(error)}',
+        icon: Icons.error_outline,
+      ),
     );
   }
 }

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Le fond de l'icône de l'application Espace Élève.
+
+  Il ne porte pas le même nom qu'un autre fichier par hasard : `main` déclare
+  `ic_launcher_background` en blanc, et la fusion des ressources Android fait
+  primer la déclinaison. C'est tout le mécanisme — rien à recopier d'autre,
+  l'écusson en avant-plan reste celui de `main`.
+
+  Fabriqué par outils/icone_eleve.py. Ne pas modifier à la main : changez la
+  couleur dans le script, et relancez-le.
+-->
+<resources>
+    <color name="ic_launcher_background">#101F3C</color>
+</resources>

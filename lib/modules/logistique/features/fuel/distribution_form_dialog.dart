@@ -26,6 +26,15 @@ class _DistributionFormDialogState
     extends ConsumerState<DistributionFormDialog> {
   final _formKey = GlobalKey<FormState>();
 
+  /// Le moment de la distribution.
+  ///
+  /// Pris à l'OUVERTURE de la boîte, pas à l'enregistrement : l'agent le
+  /// voit à l'écran, et ce qu'il voit est ce qui part au registre. S'il
+  /// sert un véhicule à la pompe et saisit vingt minutes plus tard, il
+  /// corrige l'heure lui-même — ce qu'il ne pouvait pas faire jusqu'ici,
+  /// où le registre notait l'instant du clic sans jamais le montrer.
+  DateTime _moment = DateTime.now();
+
   // Véhicule
   final _immatCtrl = TextEditingController();
   final _marqueCtrl = TextEditingController();
@@ -105,6 +114,47 @@ class _DistributionFormDialogState
     }
   }
 
+  /// La date, puis l'heure. Deux pas, parce que les deux se corrigent
+  /// rarement ensemble : l'agent qui rattrape une saisie de la veille
+  /// change la date, celui qui rattrape l'heure de la pompe ne touche
+  /// pas au jour.
+  Future<void> _choisirMoment() async {
+    final maintenant = DateTime.now();
+    final jour = await showDatePicker(
+      context: context,
+      initialDate: _moment,
+      firstDate: maintenant.subtract(const Duration(days: 365)),
+      // On ne sert pas du carburant demain : le registre ne consigne
+      // que ce qui a eu lieu.
+      lastDate: maintenant,
+    );
+    if (jour == null || !mounted) return;
+    final heure = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_moment),
+    );
+    if (!mounted) return;
+    setState(() {
+      _moment = DateTime(
+        jour.year,
+        jour.month,
+        jour.day,
+        heure?.hour ?? _moment.hour,
+        heure?.minute ?? _moment.minute,
+      );
+      _erreur = null;
+    });
+  }
+
+  String get _dateLue =>
+      '${_deuxChiffres(_moment.day)}/${_deuxChiffres(_moment.month)}/'
+      '${_moment.year}';
+
+  String get _heureLue =>
+      '${_deuxChiffres(_moment.hour)}:${_deuxChiffres(_moment.minute)}';
+
+  static String _deuxChiffres(int n) => n.toString().padLeft(2, '0');
+
   @override
   Widget build(BuildContext context) {
     final soutes = ref.watch(soutesProvider);
@@ -132,6 +182,41 @@ class _DistributionFormDialogState
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
+              _sectionTitle('Date et heure'),
+              Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      onTap: _choisirMoment,
+                      child: InputDecorator(
+                        decoration: const InputDecoration(labelText: 'Date'),
+                        child: Row(
+                          children: [
+                            Expanded(child: Text(_dateLue)),
+                            const Icon(Icons.calendar_today_outlined, size: 18),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: InkWell(
+                      onTap: _choisirMoment,
+                      child: InputDecorator(
+                        decoration: const InputDecoration(labelText: 'Heure'),
+                        child: Row(
+                          children: [
+                            Expanded(child: Text(_heureLue)),
+                            const Icon(Icons.schedule_outlined, size: 18),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
               _sectionTitle('Véhicule'),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -430,6 +515,18 @@ class _DistributionFormDialogState
 
   Future<void> _submit() async {
     if (!validerFormulaire(context, _formKey)) return;
+    // Une distribution à venir fausserait le registre : elle se rangerait
+    // en tête de la liste et le stock se lirait à l'envers. L'heure peut
+    // passer dans l'avenir sans que la date change (le sélecteur d'heure
+    // ne sait pas qu'on est aujourd'hui), donc on le dit ici.
+    if (_moment.isAfter(DateTime.now())) {
+      setState(
+        () => _erreur =
+            'La distribution est datée de l\'avenir ($_dateLue à $_heureLue). '
+            'Corrigez l\'heure avant d\'enregistrer.',
+      );
+      return;
+    }
     setState(() => _envoi = true);
     final user = ref.read(sessionProvider)!.user;
     try {
@@ -441,7 +538,7 @@ class _DistributionFormDialogState
               souteStockId: _souteStockId!,
               utilisateurId: user.id,
               quantitePercue: int.parse(_qteCtrl.text),
-              date: DateTime.now(),
+              date: _moment,
               typeCarburant: _typeCarburant,
               contact: _contactCtrl.text.trim(),
               gradeDestinataire: _gradeCtrl.text.trim(),

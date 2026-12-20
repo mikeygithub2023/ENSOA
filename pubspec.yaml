@@ -1,7 +1,7 @@
 name: sig_ensoa
 description: "ERP de l'ENSOA — scolarité et soutien technique, une seule application."
 publish_to: 'none'
-version: 1.0.0+1
+version: 4.1.4+2007
 
 environment:
   sdk: ^3.12.2
@@ -42,6 +42,14 @@ dependencies:
   printing: ^5.14.3
   excel: ^4.0.6
   file_picker: ^10.3.4
+
+  # Lire un document Office dans l'application, sans rien envoyer dehors :
+  # un .docx, un .pptx et un .xlsx sont une archive ZIP de fichiers XML.
+  # Les deux étaient déjà là, tirés par `excel` et `printing` ; les
+  # déclarer ne change aucune version résolue, mais nous autorise à les
+  # appeler nous-mêmes.
+  archive: ^3.6.1
+  xml: ^6.6.1
   image_picker: ^1.1.2
 
   # Notifications poussées — Android seulement : Firebase Messaging ne couvre
@@ -78,3 +86,11 @@ flutter_launcher_icons:
     generate: true
     image_path: "assets/images/icone_ensoa.png"
     icon_size: 256
+  # L'identité web (PWA) : mêmes armoiries, pour que l'icône ajoutée à l'écran
+  # d'accueil ou installée sur le poste soit celle de l'ENSOA et non le logo
+  # Flutter par défaut. Le fond de l'icône masquable reprend le bleu marine.
+  web:
+    generate: true
+    image_path: "assets/images/icone_ensoa.png"
+    background_color: "#101F3C"
+    theme_color: "#101F3C"

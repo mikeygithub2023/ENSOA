@@ -41,7 +41,9 @@ class ComptesRepository {
         'nom': nom,
         'prenom': prenom,
         'grade': grade,
-        'poste': poste.name.toSnake(),
+        // Pas `poste.name` : deux postes posent les mêmes rôles, et le
+        // serveur n'en connaît qu'un. Voir `Poste.nomServeur`.
+        'poste': poste.nomServeur,
         'motDePasse': motDePasse,
         'titre': titre,
         'divisionId': divisionId,
@@ -139,11 +141,4 @@ class ComptesRepository {
         : "L'opération a échoué (code $status).";
     throw Exception(message);
   }
-}
-
-extension on String {
-  /// `chefSoutienTechnique` → `chef_soutien_technique`, la forme attendue par
-  /// la fonction serveur et par la base.
-  String toSnake() =>
-      replaceAllMapped(RegExp(r'[A-Z]'), (m) => '_${m[0]!.toLowerCase()}');
 }

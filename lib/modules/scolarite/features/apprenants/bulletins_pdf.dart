@@ -209,7 +209,19 @@ pw.Document buildBulletinsPdf(
         }(),
     ];
 
-    final surPromotion = item.promotion != null && phasesTriees.isNotEmpty;
+    // Le bulletin se déplie par phases SEULEMENT S'IL Y EN A PLUSIEURS.
+    //
+    // Depuis le 20/12/2026, la Formation Initiale et les Spécialistes ne
+    // découpent plus une promotion : elle n'y porte qu'un groupe. Un bandeau
+    // de phase répéterait alors l'en-tête, et « MOYENNE DE LA PHASE X »
+    // répéterait la moyenne générale juste en dessous.
+    //
+    // La condition porte sur la FORME DES DONNÉES, non sur la liste des
+    // divisions qui découpent : un bulletin à un seul bloc se lit de la
+    // même façon d'où qu'il vienne, et la règle n'a pas à être répétée ici.
+    // Le nombre reste le même : sur un bloc unique, pondérer la moyenne de
+    // la phase par son coefficient rend cette moyenne elle-même.
+    final surPromotion = item.promotion != null && phasesTriees.length > 1;
 
     // Sur une promotion, la moyenne générale pondère les moyennes de phase.
     // Une phase où l'apprenant n'est classé nulle part ne compte pas — ni sa

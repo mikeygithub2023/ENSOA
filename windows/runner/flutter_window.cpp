@@ -27,7 +27,28 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
+  // La protection est POSEE PAR DEFAUT, et ne se retire qu'a la compilation.
+  //
+  // Elle avait ete commentee le 01/11/2026 pour une maintenance, et personne
+  // ne l'a remise : sept semaines pendant lesquelles les dossiers d'eleves,
+  // les consultations medicales et les inventaires d'armement se
+  // capturaient sans laisser de trace au journal d'audit. Un commentaire
+  // qu'il faut penser a decommenter n'est pas une protection, c'est un
+  // pense-bete -- et celui-la a ete oublie.
+  //
+  // D'ou l'interrupteur de compilation : pour envoyer une capture decrivant
+  // une anomalie, on produit une version de DIAGNOSTIC, qui s'annonce comme
+  // telle. On ne touche plus a ce fichier.
+  //
+  //   .\outils\installateur_windows.ps1 -Diagnostic
+  //
+  // Le defaut etant la protection, l'oubli se fait desormais du bon cote :
+  // oublier le drapeau produit une version protegee.
+#ifdef SIG_ENSOA_CAPTURE_AUTORISEE
+  // Version de diagnostic : voir le drapeau dans windows/runner/CMakeLists.txt.
+#else
   ExclureDeLaCapture();
+#endif
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();

@@ -139,6 +139,17 @@ class DepotageInterne {
   final String sourceLibelle;
 
   final String destinationLibelle;
+
+  /// Les deux lignes de stock que le transfert a touchées.
+  ///
+  /// Les libellés ci-dessus se lisent ; ces identifiants se reprennent. Une
+  /// correction doit rendre exactement ce qu'elle a pris, à la ligne près —
+  /// c'est pour cela que la table les garde — et la boîte de correction a
+  /// besoin de la ligne d'arrivée pour retrouver quelle répartition était
+  /// servie.
+  final String sourceStockId;
+  final String destinationStockId;
+
   final String typeCarburant;
   final int quantite;
   final String utilisateurId;
@@ -151,6 +162,8 @@ class DepotageInterne {
     required this.souteLibelle,
     required this.sourceLibelle,
     required this.destinationLibelle,
+    required this.sourceStockId,
+    required this.destinationStockId,
     required this.typeCarburant,
     required this.quantite,
     required this.utilisateurId,
