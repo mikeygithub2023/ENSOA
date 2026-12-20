@@ -168,11 +168,27 @@ select pp.schemaname || '.' || pp.tablename as objet,
 --                          ne passe (sauf le propriétaire et service_role).
 --                          Un écran vide sans message en est le symptôme.
 --
--- Le résultat attendu est VIDE. Toute ligne est à expliquer.
+-- LE RÉSULTAT ATTENDU NE PORTE QUE DES LIGNES « ATTENDU ». Une ligne
+-- « A EXPLIQUER » est un vrai constat.
+--
+-- Pourquoi une colonne de verdict plutôt qu'un filtre : écarter d'office le
+-- cas connu le rendrait invisible, et nul ne verrait le jour où sa RLS
+-- serait désactivée. Mais le laisser paraître nu obligeait à re-chercher,
+-- à chaque contrôle, pourquoi il est là — et une alarme qu'on réexplique
+-- chaque fois finit par ne plus être lue. Elle paraît donc, mais elle se
+-- nomme.
 -- ----------------------------------------------------------------------------
 select n.nspname || '.' || c.relname as objet,
        c.relrowsecurity              as rls_active,
-       count(pol.polname)            as politiques
+       count(pol.polname)            as politiques,
+       case
+         when n.nspname = 'socle' and c.relname = 'secrets'
+              and c.relrowsecurity and count(pol.polname) = 0
+           then 'ATTENDU : coffre a secrets, lu seulement par des fonctions '
+                || 'security definer. Aucune politique a dessein, et revoke '
+                || 'all sur authenticated et anon (migration du 10/09/2026).'
+         else 'A EXPLIQUER'
+       end                           as verdict
   from pg_class c
   join pg_namespace n on n.oid = c.relnamespace
   left join pg_policy pol on pol.polrelid = c.oid

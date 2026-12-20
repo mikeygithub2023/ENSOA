@@ -470,7 +470,17 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
             }),
           ),
         ],
-        if (phasesDeLaPromotion.isNotEmpty) ...[
+        // Le rang des phases ne paraît que là où une promotion se découpe
+        // encore — la Formation Continue seule, depuis le 20/12/2026.
+        // Ailleurs la promotion n'a qu'un groupe : une rangée « Toutes les
+        // phases / FCB » n'y offre aucun choix, et elle ne filtre rien
+        // (c'est la promotion qui délimite l'effectif, voir
+        // `classesRetenues`). Elle ne faisait qu'encombrer la cascade.
+        //
+        // `!= false` et non `== true` : tant que la liste des divisions se
+        // charge, on ne retire rien.
+        if (phasesDeLaPromotion.isNotEmpty &&
+            selectedDivision?.decoupeEnPhases != false) ...[
           const SizedBox(height: 12),
           _ClasseFilters(
             classes: phasesDeLaPromotion,
@@ -742,12 +752,29 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
             final filtered = _filtrer(apprenants, classesRetenues);
 
             if (filtered.isEmpty) {
+              // UNE PROMOTION SANS GROUPE EST UN CUL-DE-SAC SILENCIEUX.
+              // `ouvreUneFiche` cache l'enregistrement et l'import tant
+              // qu'aucune phase n'existe — l'élève doit bien entrer
+              // quelque part. Avant, la rangée des phases vide laissait
+              // deviner ; elle ne paraît plus là où une promotion ne se
+              // découpe pas. Sans ce message, l'écran se contentait de
+              // « Aucun apprenant trouvé » devant deux boutons disparus,
+              // et rien ne disait quoi faire.
+              final promotionSansGroupe =
+                  !tientDuPersonnel &&
+                  promotionInscription != null &&
+                  classeInscription == null;
               return SliverToBoxAdapter(
                 child: EmptyState(
                   message: tientDuPersonnel
                       ? 'Aucun membre du personnel enregistré. Utilisez '
                             '« Enregistrement individuel » ou « Importer un '
                             'fichier Excel » ci-dessus.'
+                      : promotionSansGroupe
+                      ? 'Cette promotion n\'a pas encore de groupe, et un '
+                            'élève doit entrer dans l\'un d\'eux. Créez-le '
+                            'dans Instruction › Matières, puis revenez '
+                            'enregistrer ou importer les élèves.'
                       : 'Aucun apprenant trouvé.',
                   icon: Icons.groups_outlined,
                 ),
