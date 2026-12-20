@@ -29,6 +29,14 @@ namespace SigEnsoa
 
         private readonly WebView2 _web = new WebView2 { Dock = DockStyle.Fill };
 
+        [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+        [return: System.Runtime.InteropServices.MarshalAs(
+            System.Runtime.InteropServices.UnmanagedType.Bool)]
+        private static extern bool SetWindowDisplayAffinity(IntPtr fenetre, uint affinite);
+
+        private const uint WDA_NONE = 0x0;
+        private const uint WDA_MONITOR = 0x1;
+
         public FenetrePrincipale()
         {
             Text = "SIG ENSOA";
@@ -38,6 +46,54 @@ namespace SigEnsoa
             MinimumSize = new Size(1024, 680);
             Controls.Add(_web);
             Load += async (s, e) => await DemarrerAsync();
+        }
+
+        /// <summary>
+        /// La fenêtre refuse d'être capturée.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Elle montre des dossiers d'élèves, des consultations médicales et
+        /// des inventaires d'armement : une copie d'écran les sort sans
+        /// laisser de trace au journal d'audit, et circule ensuite sans
+        /// contrôle. L'application Flutter se protégeait déjà ainsi ; cette
+        /// fenêtre-ci, qui montre exactement les mêmes écrans, ne l'avait
+        /// jamais fait.
+        /// </para>
+        /// <para>
+        /// WDA_MONITOR laisse la fenêtre visible sur le moniteur et la
+        /// remplace par du noir dans tout ce que Windows capture : Impr.
+        /// écran, Outil Capture, Xbox Game Bar, partage de bureau.
+        /// WDA_EXCLUDEFROMCAPTURE n'est pas utilisé : côté Flutter il faisait
+        /// échouer la présentation du swapchain et l'application se fermait
+        /// d'elle-même dans la seconde.
+        /// </para>
+        /// <para>
+        /// ⚠ CE QU'IL FAUT VÉRIFIER SUR LE POSTE, ET QU'AUCUN ESSAI NE PEUT
+        /// DIRE D'AVANCE : WebView2 compose son rendu dans un AUTRE processus.
+        /// Si le drapeau ne couvrait pas la zone web, la fenêtre paraîtrait
+        /// noire tout en laissant voir la page — une protection qui rassure
+        /// sans protéger, le pire des cas. Prenez une copie d'écran après
+        /// l'avoir posée et regardez-la.
+        /// </para>
+        /// <para>
+        /// Si l'appel échoue, la fenêtre le DIT dans son titre plutôt que de
+        /// laisser croire qu'elle est protégée.
+        /// </para>
+        /// </remarks>
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+#if SIG_ENSOA_CAPTURE_AUTORISEE
+            // Version de diagnostic : voir CaptureAutorisee dans le .csproj.
+            SetWindowDisplayAffinity(Handle, WDA_NONE);
+            Text = "SIG ENSOA - DIAGNOSTIC (capture autorisee)";
+#else
+            if (!SetWindowDisplayAffinity(Handle, WDA_MONITOR))
+            {
+                Text = "SIG ENSOA - PROTECTION ECRAN INACTIVE";
+            }
+#endif
         }
 
         private async System.Threading.Tasks.Task DemarrerAsync()

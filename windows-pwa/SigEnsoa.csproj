@@ -24,6 +24,23 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>
 
+  <!--
+    La capture d'écran est fermée par défaut.
+
+    Pour une version de DIAGNOSTIC — celle qu'on utilise pour envoyer une
+    copie d'écran décrivant une anomalie :
+
+      .\outils\installateur_bureau.ps1 -Diagnostic
+
+    Elle s'annonce dans son titre. Oublier le drapeau produit une version
+    protégée : l'oubli se fait du bon côté. C'est la leçon du 01/11/2026, où
+    un appel commenté « le temps de la maintenance » est resté ouvert sept
+    semaines dans l'application Flutter.
+  -->
+  <PropertyGroup Condition="'$(CaptureAutorisee)' == 'true'">
+    <DefineConstants>$(DefineConstants);SIG_ENSOA_CAPTURE_AUTORISEE</DefineConstants>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
     <!-- Pour demander au serveur s'il repond avant de vider le cache. -->
