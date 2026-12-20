@@ -1,8 +1,11 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart' show networkImage;
 
 import 'package:sig_ensoa/core/erreurs.dart';
 import 'package:sig_ensoa/core/telephone.dart';
@@ -24,10 +27,13 @@ import 'package:sig_ensoa/modules/scolarite/compat.dart';
 import '../../models/section.dart';
 import '../../models/sous_module.dart';
 import '../../shared/widgets/common.dart';
+import '../../shared/widgets/pdf_preview_dialog.dart';
 import '../matieres/providers/matieres_providers.dart';
 import 'antecedents_medicaux_dialog.dart';
 import 'appreciations_section.dart';
+import 'fiche_apprenant_pdf.dart';
 import 'import_photos.dart';
+import 'pdf_fonts.dart';
 import 'moyennes.dart';
 import 'pension_bilan.dart';
 import 'register_decoration_dialog.dart';
@@ -94,6 +100,69 @@ class ApprenantDetailView extends ConsumerWidget {
   /// fiche plutôt que de s'y afficher vide.
   final Classe? classe;
   final bool showActions;
+
+  /// Imprime la fiche : mêmes informations qu'à l'écran, sur une feuille.
+  ///
+  /// La PHOTO N'EST PAS BLOQUANTE. Elle vient du réseau, et le réseau de
+  /// l'école tombe ; une fiche qui refuserait de s'imprimer parce qu'un
+  /// portrait n'a pas pu être téléchargé serait une mauvaise fiche. En cas
+  /// d'échec, le document garde le cadre vide, prêt à recevoir une photo
+  /// collée.
+  ///
+  /// Les DIPLÔMES sont pris à l'état déjà chargé par la fiche, sans nouvelle
+  /// requête : s'ils ne sont pas encore là, on imprime sans plutôt que de
+  /// faire attendre devant un bouton qui ne répond pas.
+  Future<void> _imprimerLaFiche(
+    BuildContext context,
+    WidgetRef ref, {
+    String? classeNom,
+    String? sectionNom,
+    String? photoUrl,
+  }) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final armoiries = pw.MemoryImage(
+        (await rootBundle.load(
+          'assets/images/armoiries_ci.png',
+        )).buffer.asUint8List(),
+      );
+
+      pw.ImageProvider? photo;
+      if (photoUrl != null) {
+        try {
+          photo = await networkImage(photoUrl);
+        } catch (_) {
+          // Voir le commentaire ci-dessus : on imprime sans la photo.
+        }
+      }
+
+      final diplomes = apprenant.aUnEtatNominatif
+          ? (ref.read(diplomesPersonnelProvider(apprenant.id)).value ??
+                const <DiplomePersonnel>[])
+          : const <DiplomePersonnel>[];
+
+      final doc = buildFicheApprenantPdf(
+        apprenant,
+        armoiries: armoiries,
+        theme: await chargerThemePdf(),
+        diplomes: diplomes,
+        classeNom: classeNom,
+        sectionNom: sectionNom,
+        divisionNom: division.nom,
+        photo: photo,
+      );
+      final bytes = await doc.save();
+      if (!context.mounted) return;
+      await showPdfPreviewDialog(context, bytes);
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Erreur : ${messageErreur(e)}'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    }
+  }
 
   /// Pose une photo sur cette fiche, directement.
   ///
@@ -324,6 +393,18 @@ class ApprenantDetailView extends ConsumerWidget {
                 level: apprenant.statut == ApprenantStatut.actif
                     ? AlertLevel.success
                     : AlertLevel.warning,
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                icon: const Icon(Icons.print_outlined),
+                tooltip: 'Imprimer la fiche',
+                onPressed: () => _imprimerLaFiche(
+                  context,
+                  ref,
+                  classeNom: classe?.nom,
+                  sectionNom: sectionNom,
+                  photoUrl: photoUrlAsync?.value,
+                ),
               ),
               if (canSeeAntecedents) ...[
                 const SizedBox(width: 8),
