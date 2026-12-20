@@ -108,7 +108,7 @@ class _ModifierCompteDialogState extends ConsumerState<ModifierCompteDialog> {
         .where(
           (p) => switch (p) {
             Poste.chefDivision => instruit != false,
-            Poste.divisionCommandementLogistique => instruit == false,
+            Poste.ressourcesHumaines => instruit == false,
             _ => true,
           },
         )
@@ -116,7 +116,7 @@ class _ModifierCompteDialogState extends ConsumerState<ModifierCompteDialog> {
 
     // Le poste stocké ne dit que les rôles ; la division dit le reste.
     final posteAffiche = _poste == Poste.chefDivision && instruit == false
-        ? Poste.divisionCommandementLogistique
+        ? Poste.ressourcesHumaines
         : _poste;
 
     // Le titre proposé suit la division de ce compte : commander une

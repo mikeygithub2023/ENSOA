@@ -85,7 +85,7 @@ class _NouveauCompteDialogState extends ConsumerState<NouveauCompteDialog> {
     // elle on n'ouvre rien — un commandant de division sans division ne voit
     // rien du tout, la RLS le bornant à la sienne.
     var division = _divisionId;
-    if (_poste == Poste.divisionCommandementLogistique) {
+    if (_poste == Poste.ressourcesHumaines) {
       division = divisionDeCommandement(
         ref.read(divisionsProvider).value,
       )?.id;
@@ -323,7 +323,7 @@ class _NouveauCompteDialogState extends ConsumerState<NouveauCompteDialog> {
                     ),
                   ),
                 ] else if (_poste ==
-                    Poste.divisionCommandementLogistique) ...[
+                    Poste.ressourcesHumaines) ...[
                   // Celui-là ne choisit pas sa division : son poste la nomme.
                   // On la montre quand même — l'administrateur doit voir où
                   // il envoie le compte, même sans pouvoir s'y tromper.

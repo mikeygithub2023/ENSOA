@@ -23,8 +23,7 @@ Poste? posteDuCompte(Profil compte, List<Division>? divisions) =>
 String celluleDuPoste(Poste? poste) => switch (poste) {
   Poste.administrateur => 'Commandement et administration',
   Poste.chefDivision => 'Commandants de division',
-  Poste.divisionCommandementLogistique =>
-    'Division de Commandement et Logistique',
+  Poste.ressourcesHumaines => 'Ressources humaines',
   Poste.commandantPromotion => 'Commandants de promotion',
   Poste.commandantBrigade => 'Commandants de brigade',
   Poste.infirmerie => 'Service de santé',

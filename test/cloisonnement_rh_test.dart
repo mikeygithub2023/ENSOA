@@ -48,10 +48,10 @@ const _administrateur = Profil(
   divisionId: 'd-dcl',
 );
 
-List<String> _chemins(Profil profil, {bool? instruit}) =>
-    elementsPour(profil, divisionInstruit: instruit)
-        .map((e) => e.chemin)
-        .toList();
+List<String> _chemins(Profil profil, {bool? instruit}) => elementsPour(
+  profil,
+  divisionInstruit: instruit,
+).map((e) => e.chemin).toList();
 
 void main() {
   group('la nature d’une division', () {
@@ -65,11 +65,14 @@ void main() {
 
     // Trois façons de ne pas savoir. Dans les trois, on ne retire rien :
     // mieux vaut une entrée de trop qu'une rubrique disparue sans raison.
-    test('on ne sait pas dire sans division, sans liste, ou sans la trouver', () {
-      expect(divisionInstruit(null, _toutes), isNull);
-      expect(divisionInstruit('d-dcl', null), isNull);
-      expect(divisionInstruit('d-inconnue', _toutes), isNull);
-    });
+    test(
+      'on ne sait pas dire sans division, sans liste, ou sans la trouver',
+      () {
+        expect(divisionInstruit(null, _toutes), isNull);
+        expect(divisionInstruit('d-dcl', null), isNull);
+        expect(divisionInstruit('d-inconnue', _toutes), isNull);
+      },
+    );
   });
 
   group('la colonne du commandant de division', () {
@@ -109,15 +112,95 @@ void main() {
     });
 
     // Le doute ne retranche rien : c'est le serveur qui refuse, pas le menu.
-    test('tant qu’on ne sait pas, rien n’est retiré', () {
+    test('tant qu’on ne sait pas, seul le personnel est retiré', () {
+      // ⚠ L'EXCEPTION DU 20/12/2026. Ailleurs, ne pas savoir ouvre : la
+      // liste des divisions n'est peut-être pas encore lue, et une rubrique
+      // masquée à tort se signale toute seule — l'intéressé se plaint. Le
+      // registre du personnel de l'école, lui, ne se répare pas après coup :
+      // on ferme quand on ne sait pas.
+      final chemins = _chemins(_commandant('d-dcl'));
       expect(
-        _chemins(_commandant('d-dcl')),
+        chemins,
         containsAll([
           '/scolarite/apprenants',
           '/scolarite/cours',
           '/scolarite',
-          '/ressources-humaines',
         ]),
+      );
+      expect(chemins, isNot(contains('/ressources-humaines')));
+    });
+  });
+
+  // --------------------------------------------------------------------
+  // Le registre du personnel n'est ouvert qu'à deux postes
+  // --------------------------------------------------------------------
+  //
+  // Demandé le 20/12/2026. Épreuve écrite en BALAYANT TOUS LES POSTES plutôt
+  // qu'en nommant ceux auxquels on pense : un poste ajouté demain hériterait
+  // silencieusement de l'accès si la liste était écrite à la main, et
+  // personne ne s'en apercevrait — un accès de trop ne se plaint pas.
+  group('le registre du personnel', () {
+    /// Le profil que pose chaque poste, et la nature de sa division.
+    (Profil, bool?) compteAuPoste(Poste poste) {
+      final (scolarite, logistique) = rolesDuPoste[poste]!;
+      // Le bureau RH est le seul rattaché à une division qui n'instruit
+      // pas : c'est précisément ce qui le sépare d'un commandant de
+      // division, les deux portant le même rôle.
+      final instruit = poste == Poste.ressourcesHumaines ? false : true;
+      return (
+        Profil(
+          id: 'p-${poste.name}',
+          nom: 'ESSAI',
+          prenom: 'Compte',
+          roleScolarite: scolarite,
+          roleLogistique: logistique,
+          divisionId: poste == Poste.ressourcesHumaines ? 'd-dcl' : 'd-dfi',
+        ),
+        instruit,
+      );
+    }
+
+    test('SEULS L\'ADMINISTRATEUR ET LE BUREAU RH LE VOIENT', () {
+      final ouvert = <Poste>[];
+      for (final poste in Poste.values) {
+        final (profil, instruit) = compteAuPoste(poste);
+        if (_chemins(
+          profil,
+          instruit: instruit,
+        ).contains('/ressources-humaines')) {
+          ouvert.add(poste);
+        }
+      }
+      expect(ouvert, [Poste.administrateur, Poste.ressourcesHumaines]);
+    });
+
+    test('un compte sans division ne le voit pas, quel que soit son rôle', () {
+      // Le cas qui a motivé la demande : un commandant de promotion dont le
+      // compte ne porte pas de division échappait à la règle, faute de
+      // pouvoir dire qu'il n'y avait pas droit.
+      for (final role in [
+        RoleScolarite.chefDivision,
+        RoleScolarite.commandantPromotion,
+        RoleScolarite.commandantBrigade,
+      ]) {
+        final profil = Profil(
+          id: 'sans-division',
+          nom: 'ESSAI',
+          prenom: 'Compte',
+          roleScolarite: role,
+        );
+        expect(
+          _chemins(profil),
+          isNot(contains('/ressources-humaines')),
+          reason: '$role sans division voyait le registre du personnel',
+        );
+      }
+    });
+
+    test('le bureau RH garde le sien', () {
+      expect(
+        _chemins(_commandant('d-dcl'), instruit: false),
+        contains('/ressources-humaines'),
       );
     });
   });

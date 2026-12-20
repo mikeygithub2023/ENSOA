@@ -360,10 +360,20 @@ const elementsNav = <ElementNav>[
 /// cas inverse : le personnel de l'école n'est pas le sien, et la RLS le lui
 /// refuserait de toute façon.
 ///
-/// Laissé nul — la liste des divisions se charge, ou le compte n'est
-/// rattaché à aucune —, rien n'est retiré. Ce n'est de toute façon pas la
-/// barre qui protège : la RLS borne ce commandant à sa seule division, qu'il
-/// voie l'entrée ou non.
+/// ⚠ LAISSÉ NUL, LE PERSONNEL EST RETIRÉ — ET LUI SEUL. Partout ailleurs
+/// l'ignorance ouvre : la liste des divisions n'est peut-être pas encore
+/// lue, et masquer une rubrique à quelqu'un qui y a droit se signale tout
+/// seul, il se plaint. Les ressources humaines sont l'exception, demandée le
+/// 20/12/2026 : le registre du personnel de l'école n'est ouvert qu'à
+/// l'administrateur et au bureau RH. Un commandant de promotion dont le
+/// compte ne porte pas de division voyait l'entrée, faute de pouvoir dire
+/// qu'il n'y avait pas droit.
+///
+/// Ce que cela coûte : le bureau RH ne voit pas sa propre rubrique pendant
+/// le court instant où les divisions se chargent. Elle paraît ensuite
+/// d'elle-même. C'est le bon sens du compromis — une rubrique qui tarde
+/// d'une seconde contre un registre de personnel ouvert à qui n'en répond
+/// pas.
 List<ElementNav> elementsPour(Profil profil, {bool? divisionInstruit}) {
   final ouvertes = elementsNav.where((e) => e.ouvertA(profil)).toList();
 
@@ -376,15 +386,19 @@ List<ElementNav> elementsPour(Profil profil, {bool? divisionInstruit}) {
   if (!borneASaDivision) return ouvertes;
 
   return switch (divisionInstruit) {
-    false => ouvertes
-        .where(
-          (e) =>
-              e.section != SectionNav.instruction &&
-              e.section != SectionNav.scolarite,
-        )
-        .toList(),
+    false =>
+      ouvertes
+          .where(
+            (e) =>
+                e.section != SectionNav.instruction &&
+                e.section != SectionNav.scolarite,
+          )
+          .toList(),
+    // Il commande une division qui instruit : le personnel de l'école n'est
+    // pas le sien.
     true => ouvertes.where((e) => e.section != SectionNav.personnel).toList(),
-    null => ouvertes,
+    // On ne sait pas. Pour le personnel, et pour lui seul, on ferme.
+    null => ouvertes.where((e) => e.section != SectionNav.personnel).toList(),
   };
 }
 

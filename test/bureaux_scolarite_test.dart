@@ -203,24 +203,37 @@ void main() {
         SectionNav.sante,
       ]);
 
-      // Le commandant de division tient l'instruction et le personnel de sa
-      // division, rien de la santé ni du soutien technique.
-      // Sans savoir si sa division instruit, on ne lui retire rien : les
-      // deux bureaux de l'effectif lui restent ouverts.
+      // Le commandant de division tient l'instruction et la scolarité,
+      // rien de la santé ni du soutien technique.
+      //
+      // ⚠ LE PERSONNEL NE LUI EST PLUS OUVERT (20/12/2026). Sans savoir si
+      // sa division instruit, on ne lui retire rien — SAUF le registre du
+      // personnel de l'école, réservé à l'administrateur et au bureau RH.
+      // Ailleurs l'ignorance ouvre, ici elle ferme.
       final sections = _sections(_profil(RoleScolarite.chefDivision));
       expect(sections, contains(SectionNav.instruction));
       expect(sections, contains(SectionNav.scolarite));
-      expect(sections, contains(SectionNav.personnel));
+      expect(sections, isNot(contains(SectionNav.personnel)));
       expect(sections, isNot(contains(SectionNav.sante)));
       expect(sections, isNot(contains(SectionNav.soutienTechnique)));
     });
 
-    test('les ressources humaines s’ouvrent à qui consulte les apprenants', () {
+    test('les ressources humaines ne s’ouvrent pas à qui instruit', () {
+      // Demandé le 20/12/2026 : le registre du personnel n'est ouvert qu'à
+      // l'administrateur et au bureau RH. Un commandant de division garde la
+      // scolarité, il perd le personnel.
       final chemins = elementsPour(
         _profil(RoleScolarite.chefDivision),
       ).map((e) => e.chemin);
       expect(chemins, contains('/scolarite'));
-      expect(chemins, contains('/ressources-humaines'));
+      expect(chemins, isNot(contains('/ressources-humaines')));
+
+      // Le bureau RH, lui, l'a : sa division n'instruit personne.
+      final rh = elementsPour(
+        _profil(RoleScolarite.chefDivision),
+        divisionInstruit: false,
+      ).map((e) => e.chemin);
+      expect(rh, contains('/ressources-humaines'));
 
       // L'élève n'a pas à lire la situation de ses camarades.
       final eleve = elementsPour(

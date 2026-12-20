@@ -37,42 +37,42 @@ void main() {
   group('le poste et ses droits', () {
     test('il porte exactement les rôles du commandant de division', () {
       expect(
-        Poste.divisionCommandementLogistique.roleScolarite,
+        Poste.ressourcesHumaines.roleScolarite,
         RoleScolarite.chefDivision,
       );
-      expect(Poste.divisionCommandementLogistique.roleLogistique, isNull);
+      expect(Poste.ressourcesHumaines.roleLogistique, isNull);
     });
 
     // C'est tout l'intérêt : aucun droit nouveau, donc aucune politique à
     // rouvrir côté base.
     test('il ne donne pas un droit de plus', () {
       expect(
-        Poste.divisionCommandementLogistique.permissions,
+        Poste.ressourcesHumaines.permissions,
         Poste.chefDivision.permissions,
       );
     });
 
-    test('il se nomme par sa division', () {
-      expect(
-        Poste.divisionCommandementLogistique.libelle,
-        'Division de Commandement et Logistique',
-      );
+    test('il se nomme par son métier, non par son unité', () {
+      // Renommé le 20/12/2026. « Division de Commandement et Logistique »
+      // désignait l'unité et ne disait pas à l'administrateur ce que le
+      // compte allait pouvoir faire. La division, elle, garde son nom.
+      expect(Poste.ressourcesHumaines.libelle, 'Ressources humaines');
     });
 
     test("l'administrateur peut l'ouvrir, le chef du soutien non", () {
       expect(
         postesCreables[Poste.administrateur],
-        contains(Poste.divisionCommandementLogistique),
+        contains(Poste.ressourcesHumaines),
       );
       expect(
         postesCreables[Poste.chefSoutienTechnique],
-        isNot(contains(Poste.divisionCommandementLogistique)),
+        isNot(contains(Poste.ressourcesHumaines)),
       );
     });
 
     test('le titre proposé reste « Chef du bureau RH »', () {
       expect(
-        titreDUsage(Poste.divisionCommandementLogistique),
+        titreDUsage(Poste.ressourcesHumaines),
         'Chef du bureau RH',
       );
     });
@@ -86,7 +86,7 @@ void main() {
           null,
           divisionInstruit: false,
         ),
-        Poste.divisionCommandementLogistique,
+        Poste.ressourcesHumaines,
       );
     });
 
@@ -136,7 +136,7 @@ void main() {
     // La fonction de création ne pose que des rôles, et ils sont les mêmes :
     // elle n'a pas à connaître ce poste, ni à être redéployée.
     test('la DCL se présente au serveur en commandant de division', () {
-      expect(Poste.divisionCommandementLogistique.nomServeur, 'chef_division');
+      expect(Poste.ressourcesHumaines.nomServeur, 'chef_division');
       expect(Poste.chefDivision.nomServeur, 'chef_division');
     });
 
@@ -166,7 +166,7 @@ void main() {
         const {},
         divisions: _toutes,
       );
-      expect(groupes.single.$1, 'Division de Commandement et Logistique');
+      expect(groupes.single.$1, 'Ressources humaines');
     });
 
     test('celui d’une division qui instruit reste commandant de division', () {
@@ -192,7 +192,7 @@ void main() {
     test('le poste d’un compte se lit de ses rôles et de sa division', () {
       expect(
         posteDuCompte(_commandant('c-1', 'd-dcl'), _toutes),
-        Poste.divisionCommandementLogistique,
+        Poste.ressourcesHumaines,
       );
       expect(
         posteDuCompte(_commandant('c-2', 'd-dfi'), _toutes),
