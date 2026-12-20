@@ -178,6 +178,30 @@ void main() {
       );
     });
 
+    test('la Formation Continue ne tient que des stagiaires', () {
+      const continue_ = Division(
+        id: 'fc',
+        code: 'formation_continue',
+        nom: 'Division de Formation Continue',
+      );
+      expect(
+        intituleDeLEffectif(
+          division: continue_,
+          classe: null,
+          sousPromotion: false,
+        ),
+        'Stagiaires',
+      );
+      expect(
+        intituleDeLEffectif(
+          division: continue_,
+          classe: null,
+          sousPromotion: true,
+        ),
+        'Stagiaires',
+      );
+    });
+
     test('sous une promotion, des élèves et rien d’autre', () {
       expect(
         intituleDeLEffectif(division: null, classe: null, sousPromotion: true),

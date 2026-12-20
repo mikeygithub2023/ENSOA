@@ -32,6 +32,10 @@ const codeDivisionCommandement = 'commandement_logistique';
 /// pas le rattachement.
 const codesDivisionsADecoupageEnPhases = <String>{'formation_continue'};
 
+/// Le code de la Division de Formation Continue, qui ne forme que des
+/// stagiaires : elle n'a pas d'élèves (précision de l'école, 21/12/2026).
+const codeDivisionFormationContinue = 'formation_continue';
+
 class Division {
   const Division({required this.id, required this.code, required this.nom});
 
@@ -51,6 +55,9 @@ class Division {
 extension DivisionCursus on Division {
   /// Cette division tient-elle du personnel plutôt que des élèves ?
   bool get tientDuPersonnel => code == codeDivisionCommandement;
+
+  /// Ne forme-t-elle que des stagiaires ? Voir [codeDivisionFormationContinue].
+  bool get neFormeQueDesStagiaires => code == codeDivisionFormationContinue;
 
   /// Une promotion de cette division se découpe-t-elle en phases ?
   ///

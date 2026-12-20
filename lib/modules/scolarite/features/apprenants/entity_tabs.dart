@@ -98,6 +98,9 @@ String intituleDeLEffectif({
   bool avecPersonnel = true,
 }) {
   if (division?.tientDuPersonnel ?? false) return 'Personnel';
+  // La Formation Continue n'a que des stagiaires, même sous une de ses
+  // phases : le mot « élève » n'y a pas cours.
+  if (division?.neFormeQueDesStagiaires ?? false) return 'Stagiaires';
   return switch (classe?.type) {
     ClasseType.phase => 'Élèves',
     ClasseType.stage => 'Stagiaires',
