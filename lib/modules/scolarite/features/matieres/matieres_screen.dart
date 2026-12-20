@@ -364,9 +364,17 @@ class _ClassesTab extends ConsumerWidget {
     final classesAsync = ref.watch(classesListProvider);
     final divisionsAsync = ref.watch(divisionsProvider);
     final profile = ref.watch(currentProfileProvider).value;
+    // Hors Formation Continue, une promotion porte un groupe unique que la
+    // base crée avec elle (migration du 21/12/2026) : il n'y a rien à y
+    // ajouter à la main, et il ne se montre pas ici.
+    final divisionsQuiDecoupent = _divisionsInstruisantes(
+      divisionsAsync.value,
+    ).where((d) => d.decoupeEnPhases).toList();
     final canWrite =
         profile != null &&
-        (profile.role == AppRole.admin || profile.role == AppRole.chefDivision);
+        (profile.role == AppRole.admin ||
+            (profile.role == AppRole.chefDivision &&
+                divisionsQuiDecoupent.any((d) => d.id == profile.divisionId)));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -379,9 +387,7 @@ class _ClassesTab extends ConsumerWidget {
                     context,
                     ref,
                     profile,
-                    // La Division de Commandement et Logistique n'instruit
-                    // personne : il n'y a ni phase ni stage à y créer.
-                    _divisionsInstruisantes(divisionsAsync.value),
+                    divisionsQuiDecoupent,
                   ),
                   icon: const Icon(Icons.add, size: 18),
                   label: const Text('Ajouter'),
@@ -412,7 +418,19 @@ class _ClassesTab extends ConsumerWidget {
                 // promotions différentes. Le « ~ » place les stages en fin
                 // de liste, après toute promotion.
                 final classesOfDivision =
-                    classes.where((c) => c.divisionId == division.id).toList()
+                    classes
+                        .where(
+                          (c) =>
+                              c.divisionId == division.id &&
+                              // Le groupe d'une promotion qui ne se découpe
+                              // pas ne se montre pas : c'est la promotion,
+                              // dont il porte le nom. Les phases d'une
+                              // promotion découpée avant le 20/12 restent.
+                              (division.decoupeEnPhases ||
+                                  c.type != ClasseType.phase ||
+                                  promotionsById[c.promotionId]?.nom != c.nom),
+                        )
+                        .toList()
                       ..sort((a, b) {
                         final cleA =
                             promotionsById[a.promotionId]?.intitule ?? '~';
@@ -637,194 +655,197 @@ class _ClassesTab extends ConsumerWidget {
           if (decoupe == false) type = ClasseType.phase;
 
           return AlertDialog(
-          scrollable: true,
-          title: Text(
-            decoupe == false ? 'Nouveau groupe' : 'Nouvelle phase / stage',
-          ),
-          content: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (decoupe != false) ...[
-                  DropdownButtonFormField<ClasseType>(
-                    isExpanded: true,
-                    initialValue: type,
-                    decoration: const InputDecoration(labelText: 'Type'),
-                    items: [
-                      for (final t in ClasseType.values)
-                        DropdownMenuItem(value: t, child: Text(t.label)),
-                    ],
-                    onChanged: (value) => setState(() => type = value!),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                if (isAdmin)
-                  DropdownButtonFormField<String>(
-                    isExpanded: true,
-                    initialValue: divisionId,
-                    decoration: const InputDecoration(labelText: 'Division'),
-                    items: [
-                      for (final d in divisions)
-                        DropdownMenuItem(value: d.id, child: Text(d.nom)),
-                    ],
-                    onChanged: (value) => setState(() => divisionId = value),
-                    validator: (value) => value == null ? 'Champ requis' : null,
-                  )
-                else
-                  InputDecorator(
-                    decoration: const InputDecoration(labelText: 'Division'),
-                    child: Text(_divisionNom(divisions, divisionId)),
-                  ),
-                // Une phase appartient à une promotion ; un stage relève
-                // directement de sa division. La liste ne s'affiche donc
-                // que dans le premier cas.
-                if (type == ClasseType.phase) ...[
-                  const SizedBox(height: 12),
-                  Consumer(
-                    builder: (context, ref, _) {
-                      final promotions = divisionId == null
-                          ? const <Promotion>[]
-                          : ref.watch(
-                              promotionsParDivisionProvider(divisionId!),
-                            );
-                      if (promotions.isEmpty) {
-                        return const InputDecorator(
-                          decoration: InputDecoration(labelText: 'Promotion'),
-                          child: Text(
-                            'Aucune promotion dans cette division — créez-en '
-                            'une dans l\'onglet Promotions.',
-                            style: TextStyle(
-                              color: AppColors.inkMuted,
-                              fontSize: 12.5,
+            scrollable: true,
+            title: Text(
+              decoupe == false ? 'Nouveau groupe' : 'Nouvelle phase / stage',
+            ),
+            content: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (decoupe != false) ...[
+                    DropdownButtonFormField<ClasseType>(
+                      isExpanded: true,
+                      initialValue: type,
+                      decoration: const InputDecoration(labelText: 'Type'),
+                      items: [
+                        for (final t in ClasseType.values)
+                          DropdownMenuItem(value: t, child: Text(t.label)),
+                      ],
+                      onChanged: (value) => setState(() => type = value!),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  if (isAdmin)
+                    DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      initialValue: divisionId,
+                      decoration: const InputDecoration(labelText: 'Division'),
+                      items: [
+                        for (final d in divisions)
+                          DropdownMenuItem(value: d.id, child: Text(d.nom)),
+                      ],
+                      onChanged: (value) => setState(() => divisionId = value),
+                      validator: (value) =>
+                          value == null ? 'Champ requis' : null,
+                    )
+                  else
+                    InputDecorator(
+                      decoration: const InputDecoration(labelText: 'Division'),
+                      child: Text(_divisionNom(divisions, divisionId)),
+                    ),
+                  // Une phase appartient à une promotion ; un stage relève
+                  // directement de sa division. La liste ne s'affiche donc
+                  // que dans le premier cas.
+                  if (type == ClasseType.phase) ...[
+                    const SizedBox(height: 12),
+                    Consumer(
+                      builder: (context, ref, _) {
+                        final promotions = divisionId == null
+                            ? const <Promotion>[]
+                            : ref.watch(
+                                promotionsParDivisionProvider(divisionId!),
+                              );
+                        if (promotions.isEmpty) {
+                          return const InputDecorator(
+                            decoration: InputDecoration(labelText: 'Promotion'),
+                            child: Text(
+                              'Aucune promotion dans cette division — créez-en '
+                              'une dans l\'onglet Promotions.',
+                              style: TextStyle(
+                                color: AppColors.inkMuted,
+                                fontSize: 12.5,
+                              ),
                             ),
+                          );
+                        }
+                        return DropdownButtonFormField<String>(
+                          isExpanded: true,
+                          initialValue:
+                              promotions.any((p) => p.id == promotionId)
+                              ? promotionId
+                              : null,
+                          decoration: const InputDecoration(
+                            labelText: 'Promotion',
                           ),
+                          items: [
+                            for (final p in promotions)
+                              DropdownMenuItem(
+                                value: p.id,
+                                child: Text(p.intitule),
+                              ),
+                          ],
+                          onChanged: (value) =>
+                              setState(() => promotionId = value),
+                          validator: (value) =>
+                              value == null ? 'Champ requis' : null,
                         );
-                      }
-                      return DropdownButtonFormField<String>(
-                        isExpanded: true,
-                        initialValue: promotions.any((p) => p.id == promotionId)
-                            ? promotionId
-                            : null,
-                        decoration: const InputDecoration(
-                          labelText: 'Promotion',
-                        ),
-                        items: [
-                          for (final p in promotions)
-                            DropdownMenuItem(
-                              value: p.id,
-                              child: Text(p.intitule),
-                            ),
-                        ],
-                        onChanged: (value) =>
-                            setState(() => promotionId = value),
-                        validator: (value) =>
-                            value == null ? 'Champ requis' : null,
-                      );
-                    },
-                  ),
-                ],
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: nomController,
-                  decoration: InputDecoration(
-                    labelText: decoupe == false
-                        ? 'Nom du groupe'
-                        : 'Nom (ex. FCB, CA1, BA1)',
-                  ),
-                  validator: (v) =>
-                      (v == null || v.trim().isEmpty) ? 'Champ requis' : null,
-                ),
-                // Le poids de la phase dans la moyenne générale de sa
-                // promotion. Un stage ne se compose pas de phases, et une
-                // promotion qui ne se découpe plus n'a qu'un groupe : dans
-                // les deux cas la question ne se pose pas.
-                if (type == ClasseType.phase && decoupe != false) ...[
+                      },
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   TextFormField(
-                    controller: coefficientController,
-                    decoration: const InputDecoration(
-                      labelText: 'Coefficient de la phase',
-                      helperText:
-                          'Son poids dans la moyenne générale de la promotion.',
-                      helperMaxLines: 2,
+                    controller: nomController,
+                    decoration: InputDecoration(
+                      labelText: decoupe == false
+                          ? 'Nom du groupe'
+                          : 'Nom (ex. FCB, CA1, BA1)',
                     ),
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    validator: _validerCoefficient,
+                    validator: (v) =>
+                        (v == null || v.trim().isEmpty) ? 'Champ requis' : null,
                   ),
+                  // Le poids de la phase dans la moyenne générale de sa
+                  // promotion. Un stage ne se compose pas de phases, et une
+                  // promotion qui ne se découpe plus n'a qu'un groupe : dans
+                  // les deux cas la question ne se pose pas.
+                  if (type == ClasseType.phase && decoupe != false) ...[
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: coefficientController,
+                      decoration: const InputDecoration(
+                        labelText: 'Coefficient de la phase',
+                        helperText:
+                            'Son poids dans la moyenne générale de la promotion.',
+                        helperMaxLines: 2,
+                      ),
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      validator: _validerCoefficient,
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Annuler'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                if (!validerFormulaire(context, formKey) ||
-                    divisionId == null) {
-                  return;
-                }
-                // UNE PROMOTION QUI NE SE DÉCOUPE PLUS N'A QU'UN GROUPE.
-                // L'écran ne garde pas la règle à lui seul — un déclencheur
-                // la tient en base — mais il vaut mieux la dire ici que
-                // laisser le serveur refuser sans expliquer.
-                if (decoupe == false && promotionId != null) {
-                  final deja =
-                      (ref.read(classesListProvider).value ?? const <Classe>[])
-                          .where((c) => c.promotionId == promotionId)
-                          .firstOrNull;
-                  if (deja != null) {
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Annuler'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  if (!validerFormulaire(context, formKey) ||
+                      divisionId == null) {
+                    return;
+                  }
+                  // UNE PROMOTION QUI NE SE DÉCOUPE PLUS N'A QU'UN GROUPE.
+                  // L'écran ne garde pas la règle à lui seul — un déclencheur
+                  // la tient en base — mais il vaut mieux la dire ici que
+                  // laisser le serveur refuser sans expliquer.
+                  if (decoupe == false && promotionId != null) {
+                    final deja =
+                        (ref.read(classesListProvider).value ??
+                                const <Classe>[])
+                            .where((c) => c.promotionId == promotionId)
+                            .firstOrNull;
+                    if (deja != null) {
+                      messenger.showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            'Cette promotion a déjà son groupe : '
+                            '« ${deja.nom} ». Depuis le 20/12/2026, '
+                            'cette division ne découpe plus une promotion '
+                            'en phases.',
+                          ),
+                          backgroundColor: AppColors.danger,
+                        ),
+                      );
+                      return;
+                    }
+                  }
+                  try {
+                    await ref
+                        .read(classesRepositoryProvider)
+                        .create(
+                          divisionId: divisionId!,
+                          type: type,
+                          nom: nomController.text.trim(),
+                          promotionId: promotionId,
+                          coefficient: _lireCoefficient(coefficientController),
+                        );
+                  } catch (e) {
                     messenger.showSnackBar(
                       SnackBar(
-                        content: Text(
-                          'Cette promotion a déjà son groupe : '
-                          '« ${deja.nom} ». Depuis le 20/12/2026, '
-                          'cette division ne découpe plus une promotion '
-                          'en phases.',
-                        ),
+                        content: Text('Erreur : ${messageErreur(e)}'),
                         backgroundColor: AppColors.danger,
                       ),
                     );
                     return;
                   }
-                }
-                try {
-                  await ref
-                      .read(classesRepositoryProvider)
-                      .create(
-                        divisionId: divisionId!,
-                        type: type,
-                        nom: nomController.text.trim(),
-                        promotionId: promotionId,
-                        coefficient: _lireCoefficient(coefficientController),
-                      );
-                } catch (e) {
+                  ref.invalidate(classesListProvider);
+                  if (context.mounted) Navigator.of(context).pop();
                   messenger.showSnackBar(
-                    SnackBar(
-                      content: Text('Erreur : ${messageErreur(e)}'),
-                      backgroundColor: AppColors.danger,
+                    const SnackBar(
+                      content: Text('Phase / stage créé(e) avec succès.'),
+                      backgroundColor: AppColors.success,
                     ),
                   );
-                  return;
-                }
-                ref.invalidate(classesListProvider);
-                if (context.mounted) Navigator.of(context).pop();
-                messenger.showSnackBar(
-                  const SnackBar(
-                    content: Text('Phase / stage créé(e) avec succès.'),
-                    backgroundColor: AppColors.success,
-                  ),
-                );
-              },
-              child: const Text('Créer'),
-            ),
-          ],
-        );
+                },
+                child: const Text('Créer'),
+              ),
+            ],
+          );
         },
       ),
     );

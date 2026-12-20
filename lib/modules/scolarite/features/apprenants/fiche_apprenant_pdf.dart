@@ -35,6 +35,7 @@ pw.Document buildFicheApprenantPdf(
   required pw.ThemeData? theme,
   List<DiplomePersonnel> diplomes = const [],
   String? classeNom,
+  String libelleClasse = 'Classe',
   String? sectionNom,
   String? divisionNom,
   pw.ImageProvider? photo,
@@ -79,6 +80,7 @@ pw.Document buildFicheApprenantPdf(
         for (final bloc in blocsDeLaFiche(
           apprenant,
           classeNom: classeNom,
+          libelleClasse: libelleClasse,
           sectionNom: sectionNom,
           diplomes: diplomes,
         ))
@@ -107,6 +109,7 @@ typedef BlocFiche = ({String titre, List<ChampFiche> champs});
 List<BlocFiche> blocsDeLaFiche(
   Apprenant apprenant, {
   String? classeNom,
+  String libelleClasse = 'Classe',
   String? sectionNom,
   List<DiplomePersonnel> diplomes = const [],
 }) {
@@ -126,7 +129,8 @@ List<BlocFiche> blocsDeLaFiche(
       champs: [
         c('Type', apprenant.type.label),
         c('Statut', apprenant.statut.label),
-        if (apprenant.type == ApprenantType.eleve) c('Classe', _ou(classeNom)),
+        if (apprenant.type == ApprenantType.eleve)
+          c(libelleClasse, _ou(classeNom)),
         c('Section', _ou(sectionNom, vide: 'Non affecté')),
         c('Grade', _ou(apprenant.grade)),
         if (apprenant.aUnEtatNominatif) ...[

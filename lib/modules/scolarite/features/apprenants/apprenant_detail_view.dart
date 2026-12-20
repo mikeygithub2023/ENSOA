@@ -94,6 +94,12 @@ class ApprenantDetailView extends ConsumerWidget {
   final Apprenant apprenant;
   final Division division;
 
+  /// Hors Formation Continue, une promotion ne se découpe pas : son groupe
+  /// unique porte le nom de la promotion et n'est qu'un détail de la base
+  /// (migration du 21/12/2026). L'élève y est donc dit de sa promotion.
+  String get _libelleClasse =>
+      division.decoupeEnPhases ? 'Classe' : 'Promotion';
+
   /// La phase ou le stage où il se trouve. Nulle pour le personnel de
   /// l'école : il n'est pas en formation, et tout ce qui relève du cursus
   /// — notes, contrôles, statistiques de promotion — disparaît alors de la
@@ -147,6 +153,7 @@ class ApprenantDetailView extends ConsumerWidget {
         theme: await chargerThemePdf(),
         diplomes: diplomes,
         classeNom: classeNom,
+        libelleClasse: _libelleClasse,
         sectionNom: sectionNom,
         divisionNom: division.nom,
         photo: photo,
@@ -465,7 +472,7 @@ class ApprenantDetailView extends ConsumerWidget {
                           if (classe != null)
                             _InfoRow(
                               label: apprenant.type == ApprenantType.eleve
-                                  ? 'Classe'
+                                  ? _libelleClasse
                                   : 'Stage',
                               value: classe.nom,
                             ),
