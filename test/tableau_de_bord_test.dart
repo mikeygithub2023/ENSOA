@@ -217,7 +217,9 @@ void main() {
     expect(find.text('SOUTIEN TECHNIQUE'), findsOneWidget);
     expect(find.text('Division de Formation Initiale'), findsOneWidget);
     expect(find.text('Alertes prioritaires'), findsOneWidget);
-    expect(find.text('Carburant en soute'), findsOneWidget);
+    // Le carburant se lit en deux graphes, un par liquide (28/12/2026).
+    expect(find.text('Gasoil en soute'), findsOneWidget);
+    expect(find.text('Super en soute'), findsOneWidget);
     expect(find.text('Disponibilité par type'), findsOneWidget);
 
     // La disponibilité du parc tient sur sa tuile, plus sur une jauge à part.

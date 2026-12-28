@@ -58,28 +58,12 @@ class DashboardScreen extends ConsumerWidget {
             );
     }
 
-    final totalStock = soutesAvecStock.fold<int>(
-      0,
-      (s, x) => s + x.stock.quantiteTotale,
-    );
-    // Une soute peut porter plusieurs répartitions : on additionne les lignes
-    // qui la concernent, pour n'annoncer qu'un chiffre par soute.
-    final parSoute = <String, int>{};
-    for (final x in soutesAvecStock) {
-      parSoute[x.soute.libelle] =
-          (parSoute[x.soute.libelle] ?? 0) + x.stock.quantiteTotale;
-    }
-    final gasoilEtSuper = <String, (int, int)>{};
-    for (final x in soutesAvecStock) {
-      final (g, sp) = gasoilEtSuper[x.soute.libelle] ?? (0, 0);
-      gasoilEtSuper[x.soute.libelle] = (
-        g + x.stock.qteGasoil,
-        sp + x.stock.qteSuper,
-      );
-    }
-    final soutesParVolume =
-        parSoute.entries.map((e) => (e.key, e.value)).toList()
-          ..sort((a, b) => b.$2.compareTo(a.$2));
+    // Le gasoil et le super, soute par soute : chaque carte additionne les
+    // lignes d'une même soute (plusieurs répartitions).
+    final lignesCarburant = [
+      for (final x in soutesAvecStock)
+        (x.soute.libelle, x.stock.qteGasoil, x.stock.qteSuper),
+    ];
 
     // Le journal porte tout l'historique : la carte annonce « du jour », elle
     // ne doit compter que depuis minuit, heure du poste.
@@ -202,24 +186,18 @@ class DashboardScreen extends ConsumerWidget {
         droite: suivi,
       ),
       const SizedBox(height: 16),
-      _Rangee(
-        gauche: FuelOverviewCard(
-          title: 'Carburant du jour',
-          subtitle: 'Entrées et sorties depuis minuit',
-          // Le stock se lit déjà sur sa tuile et sur la carte voisine ; ce que
-          // personne d'autre ne dit, c'est ce que la journée a changé.
-          stockLabel: 'Solde de la journée',
-          stockValue: '${solde > 0 ? '+' : ''}${formatMilliers(solde)} L',
-          entrees: entreesJour,
-          sorties: sortiesJour,
-        ),
-        droite: SoutesStockCard(
-          title: 'Carburant en soute',
-          total: totalStock,
-          soutes: soutesParVolume,
-          gasoilEtSuper: gasoilEtSuper,
-        ),
+      FuelOverviewCard(
+        title: 'Carburant du jour',
+        subtitle: 'Entrées et sorties depuis minuit',
+        // Le stock se lit déjà sur sa tuile et sur la carte voisine ; ce que
+        // personne d'autre ne dit, c'est ce que la journée a changé.
+        stockLabel: 'Solde de la journée',
+        stockValue: '${solde > 0 ? '+' : ''}${formatMilliers(solde)} L',
+        entrees: entreesJour,
+        sorties: sortiesJour,
       ),
+      const SizedBox(height: 16),
+      GasoilEtSuperCards(lignes: lignesCarburant),
       const SizedBox(height: 16),
       DisponibiliteParTypeCard(
         title: 'Disponibilité par type',

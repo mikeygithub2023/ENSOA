@@ -69,25 +69,6 @@ class DashboardCarburant extends ConsumerWidget {
       (s, x) => s + x.stock.quantiteTotale,
     );
 
-    // Une soute peut porter plusieurs répartitions : on additionne les lignes
-    // qui la concernent, pour n'annoncer qu'un chiffre par soute.
-    final parSoute = <String, int>{};
-    for (final x in soutesAvecStock) {
-      parSoute[x.soute.libelle] =
-          (parSoute[x.soute.libelle] ?? 0) + x.stock.quantiteTotale;
-    }
-    final gasoilEtSuper = <String, (int, int)>{};
-    for (final x in soutesAvecStock) {
-      final (g, sp) = gasoilEtSuper[x.soute.libelle] ?? (0, 0);
-      gasoilEtSuper[x.soute.libelle] = (
-        g + x.stock.qteGasoil,
-        sp + x.stock.qteSuper,
-      );
-    }
-    final soutesParVolume =
-        parSoute.entries.map((e) => (e.key, e.value)).toList()
-          ..sort((a, b) => b.$2.compareTo(a.$2));
-
     // « Du jour » veut dire du jour. Le journal porte tout l'historique : le
     // filtrer ici est ce qui rend le titre vrai.
     final maintenant = DateTime.now();
@@ -161,11 +142,11 @@ class DashboardCarburant extends ConsumerWidget {
         },
       ),
       const SizedBox(height: 16),
-      SoutesStockCard(
-        title: 'Carburant en soute',
-        total: totalStock,
-        soutes: soutesParVolume,
-        gasoilEtSuper: gasoilEtSuper,
+      GasoilEtSuperCards(
+        lignes: [
+          for (final x in soutesAvecStock)
+            (x.soute.libelle, x.stock.qteGasoil, x.stock.qteSuper),
+        ],
       ),
       const SizedBox(height: 24),
       const SectionHeader(title: 'Suivi du soutien pétrolier'),

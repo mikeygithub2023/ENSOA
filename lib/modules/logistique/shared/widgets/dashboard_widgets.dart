@@ -341,21 +341,18 @@ class SoutesStockCard extends StatelessWidget {
     required this.total,
     required this.soutes,
     this.unite = 'L',
-    this.gasoilEtSuper,
+    this.sousTitre = 'Carburant présent, soute par soute',
+    this.couleur = AppColors.navy,
   });
+
+  /// La ligne sous le titre, et la couleur des barres : le gasoil et le
+  /// super ont chacun leur carte (demande de l'école, 28/12/2026), qu'on
+  /// doit distinguer d'un coup d'œil.
+  final String sousTitre;
+  final Color couleur;
 
   final String title;
   final int total;
-
-  /// Le gasoil et le super de chaque ligne, par libellé — nul quand la carte
-  /// ne compte pas du carburant (des cartouches, des tâches). Fourni, chaque
-  /// barre se partage entre les deux et la carte en donne les totaux : un
-  /// litre de gasoil ne fait pas rouler un véhicule à essence, et le seul
-  /// total d'une soute ne disait pas ce qu'on pouvait en tirer.
-  final Map<String, (int gasoil, int superCarburant)>? gasoilEtSuper;
-
-  static const couleurGasoil = AppColors.navy;
-  static const couleurSuper = AppColors.warning;
 
   /// Le libellé de chaque ligne et ce qu'elle contient, dans [unite].
   final List<(String, int)> soutes;
@@ -374,9 +371,9 @@ class SoutesStockCard extends StatelessWidget {
   /// mesure impossible — un `LayoutBuilder`, par exemple — fait échouer la
   /// page entière. L'estimation est volontairement large : trop de place
   /// laisse un peu de blanc, trop peu déborde.
-  static double hauteurPour(int nombreDeSoutes, {bool avecCarburants = false}) {
-    final enTete = avecCarburants ? 125.0 : 103.0; // titre, sous-titre, légende
-    final parLigne = avecCarburants ? 62.0 : 46.0; // libellé, barre, détail
+  static double hauteurPour(int nombreDeSoutes) {
+    const enTete = 103.0; // marges, titre, sous-titre
+    const parLigne = 46.0; // libellé, chiffre, barre, écart
     const marge = 24.0;
     final corps = nombreDeSoutes == 0 ? 20.0 : nombreDeSoutes * parLigne;
     final calculee = enTete + corps + marge;
@@ -416,29 +413,10 @@ class SoutesStockCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 4),
-            const Text(
-              'Carburant présent, soute par soute',
-              style: TextStyle(fontSize: 12, color: AppColors.inkMuted),
+            Text(
+              sousTitre,
+              style: const TextStyle(fontSize: 12, color: AppColors.inkMuted),
             ),
-            if (gasoilEtSuper != null) ...[
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 20,
-                runSpacing: 4,
-                children: [
-                  _Legende(
-                    couleur: couleurGasoil,
-                    texte:
-                        'Gasoil ${formatMilliers(_somme((g, _) => g))} $unite',
-                  ),
-                  _Legende(
-                    couleur: couleurSuper,
-                    texte:
-                        'Super ${formatMilliers(_somme((_, s) => s))} $unite',
-                  ),
-                ],
-              ),
-            ],
             const SizedBox(height: 16),
             if (soutes.isEmpty)
               const Text(
@@ -474,35 +452,15 @@ class SoutesStockCard extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 5),
-                      if (gasoilEtSuper?[libelle] case (final g, final sp))
-                        _BarreGasoilSuper(
-                          gasoil: g,
-                          superCarburant: sp,
-                          plusGrande: plusGrande,
-                        )
-                      else
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(AppRadii.pill),
-                          child: LinearProgressIndicator(
-                            value: plusGrande == 0 ? 0 : litres / plusGrande,
-                            minHeight: 8,
-                            backgroundColor: AppColors.blueMist,
-                            valueColor: const AlwaysStoppedAnimation(
-                              AppColors.navy,
-                            ),
-                          ),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(AppRadii.pill),
+                        child: LinearProgressIndicator(
+                          value: plusGrande == 0 ? 0 : litres / plusGrande,
+                          minHeight: 8,
+                          backgroundColor: AppColors.blueMist,
+                          valueColor: AlwaysStoppedAnimation(couleur),
                         ),
-                      if (gasoilEtSuper?[libelle] case (final g, final sp)) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          'Gasoil ${formatMilliers(g)} $unite  ·  '
-                          'Super ${formatMilliers(sp)} $unite',
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            color: AppColors.inkMuted,
-                          ),
-                        ),
-                      ],
+                      ),
                     ],
                   ),
                 ),
@@ -513,80 +471,72 @@ class SoutesStockCard extends StatelessWidget {
   }
 }
 
-extension on SoutesStockCard {
-  int _somme(int Function(int gasoil, int superCarburant) part) =>
-      (gasoilEtSuper ?? const {}).values.fold<int>(
-        0,
-        (t, v) => t + part(v.$1, v.$2),
-      );
-}
+/// Le carburant des soutes, une carte par liquide : un litre de gasoil ne
+/// fait pas rouler un véhicule à essence, et un total mêlé ne disait pas ce
+/// qu'on pouvait tirer d'une soute. Chaque carte classe ses soutes de la
+/// plus pleine à la moins pleine ; une soute vide d'un liquide n'y figure
+/// pas. Côte à côte quand la largeur le permet, l'une sous l'autre sinon.
+///
+/// [lignes] : le libellé de la soute, son gasoil, son super — une soute qui
+/// porte plusieurs répartitions peut y paraître plusieurs fois, elle est
+/// additionnée ici.
+class GasoilEtSuperCards extends StatelessWidget {
+  const GasoilEtSuperCards({super.key, required this.lignes});
 
-class _Legende extends StatelessWidget {
-  const _Legende({required this.couleur, required this.texte});
+  final List<(String soute, int gasoil, int superCarburant)> lignes;
 
-  final Color couleur;
-  final String texte;
+  static const couleurGasoil = AppColors.navy;
+  static const couleurSuper = AppColors.warning;
 
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 10,
-          height: 10,
-          decoration: BoxDecoration(color: couleur, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 6),
-        Text(
-          texte,
-          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-        ),
-      ],
-    );
+  List<(String, int)> _parSoute(int Function(int g, int s) part) {
+    final total = <String, int>{};
+    for (final (soute, g, s) in lignes) {
+      total[soute] = (total[soute] ?? 0) + part(g, s);
+    }
+    return total.entries
+        .where((e) => e.value > 0)
+        .map((e) => (e.key, e.value))
+        .toList()
+      ..sort((a, b) => b.$2.compareTo(a.$2));
   }
-}
-
-/// Une barre partagée : le gasoil, puis le super, à l'échelle de la soute la
-/// plus pleine. Faite de `Expanded` et non d'un `LayoutBuilder`, que la
-/// rangée du tableau de bord (`IntrinsicHeight`) ne sait pas mesurer.
-class _BarreGasoilSuper extends StatelessWidget {
-  const _BarreGasoilSuper({
-    required this.gasoil,
-    required this.superCarburant,
-    required this.plusGrande,
-  });
-
-  final int gasoil;
-  final int superCarburant;
-  final int plusGrande;
 
   @override
   Widget build(BuildContext context) {
-    final vide = plusGrande - gasoil - superCarburant;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(AppRadii.pill),
-      child: SizedBox(
-        height: 8,
-        child: ColoredBox(
-          color: AppColors.blueMist,
-          child: Row(
-            children: [
-              if (gasoil > 0)
-                Expanded(
-                  flex: gasoil,
-                  child: const ColoredBox(color: SoutesStockCard.couleurGasoil),
-                ),
-              if (superCarburant > 0)
-                Expanded(
-                  flex: superCarburant,
-                  child: const ColoredBox(color: SoutesStockCard.couleurSuper),
-                ),
-              if (vide > 0) Expanded(flex: vide, child: const SizedBox()),
-            ],
-          ),
-        ),
-      ),
+    final gasoil = _parSoute((g, _) => g);
+    final superCarburant = _parSoute((_, s) => s);
+    int somme(List<(String, int)> l) => l.fold(0, (t, x) => t + x.$2);
+
+    final carteGasoil = SoutesStockCard(
+      title: 'Gasoil en soute',
+      sousTitre: 'Gasoil présent, soute par soute',
+      total: somme(gasoil),
+      soutes: gasoil,
+      couleur: couleurGasoil,
+    );
+    final carteSuper = SoutesStockCard(
+      title: 'Super en soute',
+      sousTitre: 'Super présent, soute par soute',
+      total: somme(superCarburant),
+      soutes: superCarburant,
+      couleur: couleurSuper,
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 820) {
+          return Column(
+            children: [carteGasoil, const SizedBox(height: 16), carteSuper],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: carteGasoil),
+            const SizedBox(width: 16),
+            Expanded(child: carteSuper),
+          ],
+        );
+      },
     );
   }
 }
