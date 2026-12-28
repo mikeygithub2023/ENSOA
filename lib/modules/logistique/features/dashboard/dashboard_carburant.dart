@@ -76,6 +76,14 @@ class DashboardCarburant extends ConsumerWidget {
       parSoute[x.soute.libelle] =
           (parSoute[x.soute.libelle] ?? 0) + x.stock.quantiteTotale;
     }
+    final gasoilEtSuper = <String, (int, int)>{};
+    for (final x in soutesAvecStock) {
+      final (g, sp) = gasoilEtSuper[x.soute.libelle] ?? (0, 0);
+      gasoilEtSuper[x.soute.libelle] = (
+        g + x.stock.qteGasoil,
+        sp + x.stock.qteSuper,
+      );
+    }
     final soutesParVolume =
         parSoute.entries.map((e) => (e.key, e.value)).toList()
           ..sort((a, b) => b.$2.compareTo(a.$2));
@@ -157,6 +165,7 @@ class DashboardCarburant extends ConsumerWidget {
         title: 'Carburant en soute',
         total: totalStock,
         soutes: soutesParVolume,
+        gasoilEtSuper: gasoilEtSuper,
       ),
       const SizedBox(height: 24),
       const SectionHeader(title: 'Suivi du soutien pétrolier'),
