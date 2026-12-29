@@ -52,12 +52,17 @@ List<OngletEffectif> ongletsDuBureau(
   bool notesSeulement = false,
 }) {
   return switch (bureau) {
+    // Les appréciations sont passées de la Scolarité à l'Instruction
+    // (demande de l'école, 29/12/2026) : elles jugent l'élève en cours
+    // d'instruction, à côté de ses notes.
     Bureau.instruction when notesSeulement => [
       if (avecClasse) ...[OngletEffectif.controles, OngletEffectif.resultats],
+      OngletEffectif.appreciations,
     ],
     Bureau.instruction => [
       OngletEffectif.effectif,
       if (avecClasse) ...[OngletEffectif.resultats, OngletEffectif.controles],
+      OngletEffectif.appreciations,
     ],
     // Les mêmes questions aux deux effectifs — présent, absent, en
     // permission, aux locaux —, à deux près : le dossier de pension et les
@@ -73,10 +78,6 @@ List<OngletEffectif> ongletsDuBureau(
       OngletEffectif.permissions,
       OngletEffectif.absences,
       OngletEffectif.locauxDisciplinaires,
-      // Les appréciations suivent une scolarité : elles sont au bureau qui
-      // suit des élèves, et le personnel n'en a pas. C'est l'exact envers
-      // des deux rubriques qui ferment la barre des ressources humaines.
-      if (bureau == Bureau.scolarite) OngletEffectif.appreciations,
       // Ces deux rubriques ne sont pas des faits du jour mais l'état d'un
       // dossier : elles ferment la barre, après ce qui se relève au
       // quotidien.

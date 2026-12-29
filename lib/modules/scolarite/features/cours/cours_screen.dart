@@ -260,6 +260,7 @@ class _ContenuClasse extends ConsumerWidget {
                         classe: classe,
                         coursExistants: ressources,
                         typeInitial: type,
+                        typeFixe: seulement != null,
                       ),
                       icon: const Icon(Icons.add, size: 18),
                       label: const Text('Ajouter'),
@@ -282,6 +283,7 @@ class _ContenuClasse extends ConsumerWidget {
                         : coursParId[ressource.coursId],
                     encadrement: encadrement,
                     profilId: profilId,
+                    typeFixe: seulement != null,
                   ),
                 ),
               if (!ressources.any((r) => r.type == type))
@@ -313,6 +315,7 @@ class _RessourceTile extends ConsumerStatefulWidget {
     required this.ressources,
     required this.matiereNom,
     required this.coursParent,
+    this.typeFixe = false,
     required this.encadrement,
     required this.profilId,
   });
@@ -322,6 +325,9 @@ class _RessourceTile extends ConsumerStatefulWidget {
   final List<Cours> ressources;
   final String? matiereNom;
   final Cours? coursParent;
+
+  /// Voir `showRegisterCoursDialog`.
+  final bool typeFixe;
   final bool encadrement;
   final String? profilId;
 
@@ -583,6 +589,7 @@ class _RessourceTileState extends ConsumerState<_RessourceTile> {
                   classe: widget.classe,
                   coursExistants: widget.ressources,
                   cours: ressource,
+                  typeFixe: widget.typeFixe,
                 ),
               ),
               IconButton(

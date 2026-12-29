@@ -35,6 +35,7 @@ Future<void> showRegisterCoursDialog(
   required List<Cours> coursExistants,
   Cours? cours,
   TypeRessource typeInitial = TypeRessource.cours,
+  bool typeFixe = false,
 }) {
   return showDialog<void>(
     context: context,
@@ -46,6 +47,7 @@ Future<void> showRegisterCoursDialog(
         coursExistants: coursExistants,
         cours: cours,
         typeInitial: typeInitial,
+        typeFixe: typeFixe,
       ),
     ),
   );
@@ -56,12 +58,18 @@ class _RegisterCoursDialog extends ConsumerStatefulWidget {
     required this.classe,
     required this.coursExistants,
     required this.typeInitial,
+    this.typeFixe = false,
     this.cours,
   });
 
   final Classe classe;
   final List<Cours> coursExistants;
   final TypeRessource typeInitial;
+
+  /// Ouverte depuis l'onglet d'un seul type — Cours, Exercices ou Devoirs —,
+  /// la fenêtre ne propose que ce type (demande de l'école, 29/12/2026) : on
+  /// y est venu pour un exercice, les deux autres choix n'ont rien à y faire.
+  final bool typeFixe;
   final Cours? cours;
 
   @override
@@ -351,28 +359,29 @@ class _RegisterCoursDialogState extends ConsumerState<_RegisterCoursDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SegmentedButton<TypeRessource>(
-                    segments: [
-                      for (final type in TypeRessource.values)
-                        ButtonSegment(value: type, label: Text(type.label)),
-                    ],
-                    selected: {_type},
-                    onSelectionChanged: (selection) => setState(() {
-                      _type = selection.first;
-                      // Ce que la nouvelle nature n'admet plus s'efface :
-                      // un champ caché qui garde sa valeur enregistre dans
-                      // le dos de celui qui saisit.
-                      if (_type != TypeRessource.exercice) {
-                        _coursParentId = null;
-                      }
-                      if (_type != TypeRessource.devoir) _dateRemise = null;
-                      if (_type == TypeRessource.devoir) {
-                        _fichier = null;
-                        _fichierNom = null;
-                        _supprimerFichier = true;
-                      }
-                    }),
-                  ),
+                  if (!widget.typeFixe)
+                    SegmentedButton<TypeRessource>(
+                      segments: [
+                        for (final type in TypeRessource.values)
+                          ButtonSegment(value: type, label: Text(type.label)),
+                      ],
+                      selected: {_type},
+                      onSelectionChanged: (selection) => setState(() {
+                        _type = selection.first;
+                        // Ce que la nouvelle nature n'admet plus s'efface :
+                        // un champ caché qui garde sa valeur enregistre dans
+                        // le dos de celui qui saisit.
+                        if (_type != TypeRessource.exercice) {
+                          _coursParentId = null;
+                        }
+                        if (_type != TypeRessource.devoir) _dateRemise = null;
+                        if (_type == TypeRessource.devoir) {
+                          _fichier = null;
+                          _fichierNom = null;
+                          _supprimerFichier = true;
+                        }
+                      }),
+                    ),
                   const SizedBox(height: 6),
                   Text(
                     _type.description,

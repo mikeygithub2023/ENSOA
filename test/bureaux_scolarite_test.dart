@@ -68,12 +68,26 @@ void main() {
   epreuvesDuPartageParBureau();
 
   group('les onglets de chaque bureau', () {
-    test("l'instruction ne reçoit que la notation", () {
+    test("l'instruction reçoit la notation et les appréciations", () {
       expect(ongletsDuBureau(Bureau.instruction, avecClasse: true), [
         OngletEffectif.effectif,
         OngletEffectif.resultats,
         OngletEffectif.controles,
+        OngletEffectif.appreciations,
       ]);
+      // L'onglet « Notes » de la rubrique Instruction, sans la liste.
+      expect(
+        ongletsDuBureau(
+          Bureau.instruction,
+          avecClasse: true,
+          notesSeulement: true,
+        ),
+        [
+          OngletEffectif.controles,
+          OngletEffectif.resultats,
+          OngletEffectif.appreciations,
+        ],
+      );
     });
 
     test('ni la scolarité ni les RH ne reçoivent de note', () {
@@ -86,9 +100,6 @@ void main() {
         OngletEffectif.permissions,
         OngletEffectif.absences,
         OngletEffectif.locauxDisciplinaires,
-        // Les appréciations hebdomadaires suivent une scolarité : la
-        // scolarité les porte, le personnel non.
-        OngletEffectif.appreciations,
       ]);
       expect(onglets, isNot(contains(OngletEffectif.resultats)));
       expect(onglets, isNot(contains(OngletEffectif.controles)));
@@ -117,15 +128,16 @@ void main() {
       }
     });
 
-    // Les appréciations sont à la scolarité seule : un cadre de l'école
-    // n'est pas apprécié par son commandant de promotion.
-    test('les appréciations sont à la scolarité seule', () {
+    // Les appréciations sont à l'instruction seule depuis le 29/12/2026 —
+    // elles étaient à la scolarité. Un cadre de l'école n'est pas apprécié
+    // par son commandant de promotion.
+    test("les appréciations sont à l'instruction seule", () {
       for (final avecClasse in [true, false]) {
         expect(
-          ongletsDuBureau(Bureau.scolarite, avecClasse: avecClasse),
+          ongletsDuBureau(Bureau.instruction, avecClasse: avecClasse),
           contains(OngletEffectif.appreciations),
         );
-        for (final autre in [Bureau.instruction, Bureau.personnel]) {
+        for (final autre in [Bureau.scolarite, Bureau.personnel]) {
           expect(
             ongletsDuBureau(autre, avecClasse: avecClasse),
             isNot(contains(OngletEffectif.appreciations)),
@@ -172,8 +184,11 @@ void main() {
     // Sous « toutes phases / stages », ni les résultats ni les contrôles ni
     // les statistiques n'ont de portée définie : ils ne paraissent pas.
     test("sans phase retenue, ce qui n'a pas de portée s'efface", () {
+      // Les appréciations se cumulent sans peine sur une promotion : elles
+      // restent.
       expect(ongletsDuBureau(Bureau.instruction, avecClasse: false), [
         OngletEffectif.effectif,
+        OngletEffectif.appreciations,
       ]);
       expect(
         ongletsDuBureau(Bureau.scolarite, avecClasse: false),
