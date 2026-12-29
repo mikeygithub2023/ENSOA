@@ -7,6 +7,10 @@ import '../../core/roles.dart';
 import '../../core/theme.dart';
 import '../../models/profil.dart';
 import '../../modules/scolarite/features/admin/espaces_eleves_screen.dart';
+import '../../modules/scolarite/features/bulletins/bulletins_screen.dart';
+import '../../modules/scolarite/features/matieres/matieres_screen.dart';
+import '../../modules/scolarite/features/matieres/promotions_tab.dart';
+import '../../shared/widgets/rubrique_a_onglets.dart';
 import '../../modules/scolarite/models/division.dart';
 import '../auth/providers/auth_providers.dart';
 import 'services_screen.dart';
@@ -16,76 +20,44 @@ import 'providers/comptes_providers.dart';
 import 'providers/profils_personnalises_providers.dart';
 import 'regroupement_comptes.dart';
 
-enum _Rubrique { comptes, services, espacesEleves }
-
-/// L'administration : les comptes du personnel, et les espaces des élèves.
+/// L'administration : les comptes du personnel, les services, les espaces des
+/// élèves, et — depuis le 29/12/2026, à la demande de l'école — les
+/// promotions, les phases / stages et les bulletins, venus de l'Instruction.
 ///
-/// Les deux ne se ressemblent pas et c'est voulu. Un compte du personnel
-/// s'ouvre un par un, à un poste. Un espace élève s'ouvre par classe entière,
-/// et son identifiant est le numéro de téléphone de l'élève.
-class AdministrationScreen extends ConsumerStatefulWidget {
+/// Les onglets sont ceux des autres rubriques (le même bandeau que
+/// l'Instruction). Chacun reste derrière la permission qui l'ouvrait.
+///
+/// Les comptes du personnel et les espaces élèves ne se ressemblent pas, et
+/// c'est voulu : un compte s'ouvre un par un, à un poste ; un espace élève
+/// par classe entière, avec le téléphone de l'élève pour identifiant.
+class AdministrationScreen extends ConsumerWidget {
   const AdministrationScreen({super.key});
 
   @override
-  ConsumerState<AdministrationScreen> createState() =>
-      _AdministrationScreenState();
-}
-
-class _AdministrationScreenState extends ConsumerState<AdministrationScreen> {
-  _Rubrique _rubrique = _Rubrique.comptes;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final moi = ref.watch(profilCourantProvider).value;
-    // Ouvrir l'espace d'un élève est un acte de la scolarité : un chef de
-    // service du soutien technique n'a pas à y toucher.
-    final espaces = moi != null && moi.peut(Permission.administrerScolarite);
+    bool peut(Permission p) => moi != null && moi.peut(p);
     // L'assistant n'est plus un onglet d'ici : il a sa propre entrée dans le
-    // menu (« Assistant IA »), avec les deux mêmes permissions qu'il portait
-    // sur cet onglet. On venait ici pour ouvrir un compte, pas pour
-    // interroger l'école — il n'y était vu de personne.
-    final services = moi != null && moi.peut(Permission.administrerPlateforme);
-
-    if (!espaces && !services) return const _Comptes();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SegmentedButton<_Rubrique>(
-          segments: [
-            const ButtonSegment(
-              value: _Rubrique.comptes,
-              label: Text('Comptes du personnel'),
-              icon: Icon(Icons.badge_rounded, size: 18),
-            ),
-            // Les services que l'école crée elle-même : seul l'administrateur
-            // les ouvre, et c'est lui qui nomme les comptes qui s'y rattachent.
-            if (services)
-              const ButtonSegment(
-                value: _Rubrique.services,
-                label: Text('Services'),
-                icon: Icon(Icons.workspaces_rounded, size: 18),
-              ),
-            if (espaces)
-              const ButtonSegment(
-                value: _Rubrique.espacesEleves,
-                label: Text('Espaces élèves'),
-                icon: Icon(Icons.groups_rounded, size: 18),
-              ),
-          ],
-          selected: {_rubrique},
-          showSelectedIcon: false,
-          onSelectionChanged: (choix) =>
-              setState(() => _rubrique = choix.first),
-        ),
-        const SizedBox(height: 16),
-        Expanded(
-          child: switch (_rubrique) {
-            _Rubrique.comptes => const _Comptes(),
-            _Rubrique.services => const ServicesScreen(),
-            _Rubrique.espacesEleves => const EspacesElevesScreen(),
-          },
-        ),
+    // menu (« Assistant IA »). On venait ici pour ouvrir un compte, pas pour
+    // interroger l'école.
+    return RubriqueAOnglets(
+      titre: 'Administration',
+      onglets: [
+        ('Comptes du personnel', () => const _Comptes()),
+        // Les services que l'école crée elle-même : seul l'administrateur
+        // les ouvre, et c'est lui qui nomme les comptes qui s'y rattachent.
+        if (peut(Permission.administrerPlateforme))
+          ('Services', () => const ServicesScreen()),
+        // Ouvrir l'espace d'un élève est un acte de la scolarité : un chef
+        // de service du soutien technique n'a pas à y toucher.
+        if (peut(Permission.administrerScolarite))
+          ('Espaces élèves', () => const EspacesElevesScreen()),
+        if (peut(Permission.gererMatieres)) ...[
+          ('Promotions', () => const PromotionsTab()),
+          ('Phases / Stages', () => const ClassesTab()),
+        ],
+        if (peut(Permission.editerBulletins))
+          ('Bulletins', () => const BulletinsScreen()),
       ],
     );
   }
@@ -136,9 +108,7 @@ class _ComptesState extends ConsumerState<_Comptes> {
         ),
       ),
       data: (liste) {
-        final filtres = liste
-            .where((c) => _correspond(c, divisions))
-            .toList();
+        final filtres = liste.where((c) => _correspond(c, divisions)).toList();
 
         return ListView(
           children: [

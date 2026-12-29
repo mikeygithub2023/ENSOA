@@ -41,11 +41,20 @@ enum OngletEffectif {
 ///
 /// « Effectif » — la liste nominative — figure dans les deux : c'est par elle
 /// qu'on ouvre la fiche d'un élève, et les deux bureaux en ont besoin.
+///
+/// [notesSeulement] : l'onglet « Notes » de la rubrique Instruction (demande
+/// de l'école, 29/12/2026) ne garde que la notation — le contrôle continu et
+/// les examens, puis les résultats. La liste nominative, par laquelle on
+/// ouvre une fiche, reste à la Scolarité.
 List<OngletEffectif> ongletsDuBureau(
   Bureau bureau, {
   required bool avecClasse,
+  bool notesSeulement = false,
 }) {
   return switch (bureau) {
+    Bureau.instruction when notesSeulement => [
+      if (avecClasse) ...[OngletEffectif.controles, OngletEffectif.resultats],
+    ],
     Bureau.instruction => [
       OngletEffectif.effectif,
       if (avecClasse) ...[OngletEffectif.resultats, OngletEffectif.controles],
@@ -123,7 +132,11 @@ class EntityTabsView extends StatefulWidget {
     this.classesRetenues,
     this.apprenantsRetenus,
     this.sousPromotion = false,
+    this.notesSeulement = false,
   });
+
+  /// Voir [ongletsDuBureau].
+  final bool notesSeulement;
 
   /// Le bureau dont on tient l'écran : c'est lui qui décide des onglets.
   final Bureau bureau;
@@ -156,8 +169,11 @@ class _EntityTabsViewState extends State<EntityTabsView>
     with TickerProviderStateMixin {
   late TabController _controller;
 
-  List<OngletEffectif> get _onglets =>
-      ongletsDuBureau(widget.bureau, avecClasse: widget.classe != null);
+  List<OngletEffectif> get _onglets => ongletsDuBureau(
+    widget.bureau,
+    avecClasse: widget.classe != null,
+    notesSeulement: widget.notesSeulement,
+  );
 
   /// Le mot suit la portée : une promotion et ses phases ne contiennent
   /// que des élèves, un stage que des stagiaires, et la Division de

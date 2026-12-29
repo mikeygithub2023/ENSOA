@@ -31,9 +31,18 @@ import 'sections_dialog.dart';
 /// leur sert à tous les deux. Seuls les onglets diffèrent, et c'est
 /// `bureaux.dart` qui en décide.
 class ApprenantsListScreen extends ConsumerStatefulWidget {
-  const ApprenantsListScreen({super.key, this.bureau = Bureau.instruction});
+  const ApprenantsListScreen({
+    super.key,
+    this.bureau = Bureau.instruction,
+    this.notesSeulement = false,
+  });
 
   final Bureau bureau;
+
+  /// L'onglet « Notes » de la rubrique Instruction : les mêmes filtres, mais
+  /// seulement le contrôle continu, les examens et les résultats — pas la
+  /// liste nominative. Voir `ongletsDuBureau`.
+  final bool notesSeulement;
 
   @override
   ConsumerState<ApprenantsListScreen> createState() =>
@@ -368,10 +377,18 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
             : _findById(divisions, divisionFilter, (d) => d.id));
     // Un stage retenu vaut sélection directe : il n'a pas de phase où
     // descendre.
+    //
+    // Une promotion qui n'a qu'un groupe — toutes, hors Formation Continue,
+    // depuis le 21/12/2026 — le désigne d'elle-même : sans cela, la rangée
+    // des phases étant masquée, rien ne retenait de phase, et les contrôles
+    // et les résultats ne paraissaient jamais.
+    final phaseUnique = phasesDeLaPromotion.length == 1
+        ? phasesDeLaPromotion.first
+        : null;
     final selectedClasse = _stageFilter != null
         ? _findById(classesDeLaDivision, _stageFilter, (c) => c.id)
         : _classeFilter == null
-        ? null
+        ? phaseUnique
         : _findById(classesForDivision, _classeFilter, (c) => c.id);
 
     // Ce sur quoi porte l'écran. Un élève entre dans une promotion et suit
@@ -429,10 +446,15 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SectionHeader(title: widget.bureau.titreEffectif),
+        SectionHeader(
+          title: widget.notesSeulement ? 'Notes' : widget.bureau.titreEffectif,
+        ),
         const SizedBox(height: 4),
         Text(
-          widget.bureau.propos,
+          widget.notesSeulement
+              ? 'Le contrôle continu, les examens et les résultats de la '
+                    'promotion ou du stage retenu.'
+              : widget.bureau.propos,
           style: const TextStyle(color: AppColors.inkMuted, fontSize: 13),
         ),
         const SizedBox(height: 16),
@@ -484,7 +506,7 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
           const SizedBox(height: 12),
           _ClasseFilters(
             classes: phasesDeLaPromotion,
-            selected: _classeFilter,
+            selected: selectedClasse?.id,
             onSelect: (id) => setState(() => _classeFilter = id),
           ),
         ],
@@ -514,8 +536,8 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
           const SizedBox(height: 12),
           const Text(
             'Cette division ne porte encore ni promotion ni stage : il n\'y a '
-            'pas où enregistrer un élève. Créez-en depuis Instruction › '
-            'Matières › Promotions.',
+            'pas où enregistrer un élève. Créez-en dans l\'onglet '
+            'Promotions.',
             style: TextStyle(color: AppColors.inkMuted, fontSize: 13),
           ),
         ],
@@ -527,26 +549,34 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
         // saisie y est fermée : on n'enregistre pas une permission sans dire
         // dans quelle phase.
         Expanded(
-          child: EntityTabsView(
-            bureau: widget.bureau,
-            division: selectedDivision,
-            classe: selectedClasse,
-            classesRetenues: classesRetenues,
-            apprenantsRetenus: apprenantsRetenus,
-            sousPromotion: promotionInscription != null,
-            elevesStagiairesTab: _apprenantsList(
-              apprenantsAsync,
-              divisionsAsync,
-              classesAsync,
-              selectedDivision,
-              selectedClasse,
-              isAdmin,
-              classesRetenues,
-              classeInscription,
-              promotionInscription,
-              tientDuPersonnel,
-            ),
-          ),
+          child: widget.notesSeulement && selectedClasse == null
+              ? const EmptyState(
+                  message:
+                      'Choisissez une division, puis une promotion ou un '
+                      'stage, pour voir ses notes.',
+                  icon: Icons.grading_outlined,
+                )
+              : EntityTabsView(
+                  notesSeulement: widget.notesSeulement,
+                  bureau: widget.bureau,
+                  division: selectedDivision,
+                  classe: selectedClasse,
+                  classesRetenues: classesRetenues,
+                  apprenantsRetenus: apprenantsRetenus,
+                  sousPromotion: promotionInscription != null,
+                  elevesStagiairesTab: _apprenantsList(
+                    apprenantsAsync,
+                    divisionsAsync,
+                    classesAsync,
+                    selectedDivision,
+                    selectedClasse,
+                    isAdmin,
+                    classesRetenues,
+                    classeInscription,
+                    promotionInscription,
+                    tientDuPersonnel,
+                  ),
+                ),
         ),
       ],
     );

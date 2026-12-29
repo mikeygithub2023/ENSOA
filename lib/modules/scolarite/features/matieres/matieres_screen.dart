@@ -17,39 +17,41 @@ import 'promotions_tab.dart';
 import 'providers/matieres_providers.dart';
 
 class MatieresScreen extends StatelessWidget {
-  const MatieresScreen({super.key});
+  const MatieresScreen({super.key, this.avecPromotionsEtPhases = true});
+
+  /// Les promotions et les phases / stages se tiennent dans l'Administration
+  /// pour qui l'ouvre (demande de l'école, 29/12/2026) : la rubrique
+  /// Instruction ne les répète pas. Les autres postes, qui n'ont pas
+  /// l'Administration, les gardent ici.
+  final bool avecPromotionsEtPhases;
 
   @override
   Widget build(BuildContext context) {
+    final onglets = <(String, Widget)>[
+      ('Catalogue', const _CatalogueTab()),
+      ('Activités sportives', const ActivitesSportivesTab()),
+      if (avecPromotionsEtPhases) ...[
+        ('Promotions', const PromotionsTab()),
+        ('Phases / Stages', const ClassesTab()),
+      ],
+      ('Affectations par phase', const _AffectationsTab()),
+    ];
     return DefaultTabController(
-      length: 5,
+      key: ValueKey(onglets.length),
+      length: onglets.length,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const TabBar(
+          TabBar(
             isScrollable: true,
             labelColor: AppColors.navy,
             unselectedLabelColor: AppColors.inkMuted,
             indicatorColor: AppColors.navy,
-            tabs: [
-              Tab(text: 'Catalogue'),
-              Tab(text: 'Activités sportives'),
-              Tab(text: 'Promotions'),
-              Tab(text: 'Phases / Stages'),
-              Tab(text: 'Affectations par phase'),
-            ],
+            tabs: [for (final (l, _) in onglets) Tab(text: l)],
           ),
           const SizedBox(height: 16),
-          const Expanded(
-            child: TabBarView(
-              children: [
-                _CatalogueTab(),
-                ActivitesSportivesTab(),
-                PromotionsTab(),
-                _ClassesTab(),
-                _AffectationsTab(),
-              ],
-            ),
+          Expanded(
+            child: TabBarView(children: [for (final (_, w) in onglets) w]),
           ),
         ],
       ),
@@ -356,8 +358,9 @@ class _CatalogueTab extends ConsumerWidget {
 
 /// Référentiel des classes (élèves) et stages (stagiaires) par division —
 /// alimente le menu déroulant « Classe » dans l'onglet Affectations.
-class _ClassesTab extends ConsumerWidget {
-  const _ClassesTab();
+/// Les phases et les stages, par division.
+class ClassesTab extends ConsumerWidget {
+  const ClassesTab({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

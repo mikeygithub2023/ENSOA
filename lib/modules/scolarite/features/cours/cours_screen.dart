@@ -34,7 +34,12 @@ final _dateFmt = DateFormat('dd/MM/yyyy');
 /// gardant la main sur toute sa division. Les policies garantissent l'un et
 /// l'autre, l'interface ne fait que les refléter.
 class CoursScreen extends ConsumerStatefulWidget {
-  const CoursScreen({super.key});
+  const CoursScreen({super.key, this.seulement});
+
+  /// Un seul type de ressource — les cours, les exercices ou les devoirs —
+  /// quand chacun a son onglet (rubrique Instruction, demande de l'école du
+  /// 29/12/2026). Nul : les trois, l'un sous l'autre, comme avant.
+  final TypeRessource? seulement;
 
   @override
   ConsumerState<CoursScreen> createState() => _CoursScreenState();
@@ -110,7 +115,7 @@ class _CoursScreenState extends ConsumerState<CoursScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionHeader(title: 'Cours'),
+        SectionHeader(title: widget.seulement?.label ?? 'Cours'),
         const SizedBox(height: 16),
         if (divisionUnique == null && divisions.isNotEmpty) ...[
           Wrap(
@@ -168,10 +173,12 @@ class _CoursScreenState extends ConsumerState<CoursScreen> {
           child: selectedClasse == null
               ? const EmptyState(
                   message:
-                      'Sélectionnez une phase ou un stage pour voir ses cours.',
+                      'Sélectionnez une promotion ou un stage pour voir ses '
+                      'cours.',
                   icon: Icons.menu_book_outlined,
                 )
               : _ContenuClasse(
+                  seulement: widget.seulement,
                   classe: selectedClasse,
                   encadrement: encadrement,
                   profilId: profil?.id,
@@ -184,11 +191,13 @@ class _CoursScreenState extends ConsumerState<CoursScreen> {
 
 class _ContenuClasse extends ConsumerWidget {
   const _ContenuClasse({
+    this.seulement,
     required this.classe,
     required this.encadrement,
     required this.profilId,
   });
 
+  final TypeRessource? seulement;
   final Classe classe;
   final bool encadrement;
   final String? profilId;
@@ -208,7 +217,8 @@ class _ContenuClasse extends ConsumerWidget {
 
         return ListView(
           children: [
-            for (final type in TypeRessource.values) ...[
+            for (final type
+                in seulement == null ? TypeRessource.values : [seulement!]) ...[
               Row(
                 children: [
                   Expanded(

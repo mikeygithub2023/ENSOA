@@ -93,12 +93,17 @@ void main() {
     expect(chemins, contains('/instruction'));
     expect(chemins, isNot(contains('/scolarite/apprenants')));
 
+    // Depuis le 29/12/2026 : « Notes » à la place d'« Élèves & Stagiaires »,
+    // un onglet par type de ressource, et les bulletins partis dans
+    // l'Administration — qui reste dans son menu.
     expect(ongletsInstruction(_administrateur).map((o) => o.$1), [
-      'Élèves & Stagiaires',
+      'Notes',
       'Cours',
+      'Exercices',
+      'Devoirs',
       'Matières',
-      'Bulletins',
     ]);
+    expect(chemins, contains('/administration'));
   });
 
   test('la santé lui est regroupée, sans rien perdre', () {
