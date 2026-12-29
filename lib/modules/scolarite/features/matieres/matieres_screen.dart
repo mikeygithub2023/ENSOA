@@ -367,30 +367,41 @@ class ClassesTab extends ConsumerWidget {
     final classesAsync = ref.watch(classesListProvider);
     final divisionsAsync = ref.watch(divisionsProvider);
     final profile = ref.watch(currentProfileProvider).value;
-    // Hors Formation Continue, une promotion porte un groupe unique que la
-    // base crée avec elle (migration du 21/12/2026) : il n'y a rien à y
-    // ajouter à la main, et il ne se montre pas ici.
+    // La Formation Initiale et les Spécialistes reçoivent leurs phases de la
+    // base, avec la promotion (FCB, CA1, CA2 — 29/12/2026) : on les y
+    // clôture, on ne leur en ajoute pas. Seule la Formation Continue compose
+    // les siennes à la main.
     final divisionsQuiDecoupent = _divisionsInstruisantes(
       divisionsAsync.value,
     ).where((d) => d.decoupeEnPhases).toList();
+    final divisionsAPhasesManuelles = divisionsQuiDecoupent
+        .where((d) => !d.phasesCreeesDOffice)
+        .toList();
     final canWrite =
         profile != null &&
         (profile.role == AppRole.admin ||
             (profile.role == AppRole.chefDivision &&
                 divisionsQuiDecoupent.any((d) => d.id == profile.divisionId)));
+    final peutAjouter =
+        profile != null &&
+        (profile.role == AppRole.admin ||
+            (profile.role == AppRole.chefDivision &&
+                divisionsAPhasesManuelles.any(
+                  (d) => d.id == profile.divisionId,
+                )));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SectionHeader(
           title: 'Phases / Stages',
-          trailing: canWrite
+          trailing: peutAjouter
               ? FilledButton.icon(
                   onPressed: () => _showAddClasseDialog(
                     context,
                     ref,
                     profile,
-                    divisionsQuiDecoupent,
+                    divisionsAPhasesManuelles,
                   ),
                   icon: const Icon(Icons.add, size: 18),
                   label: const Text('Ajouter'),

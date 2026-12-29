@@ -385,10 +385,21 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
     final phaseUnique = phasesDeLaPromotion.length == 1
         ? phasesDeLaPromotion.first
         : null;
+    // La phase en cours : la première qui n'est pas close. FCB, CA1 et CA2
+    // existent d'avance (29/12/2026) ; c'est dans celle-ci qu'on note et
+    // qu'on inscrit, les suivantes attendant sa clôture.
+    final phaseEnCours =
+        ([...phasesDeLaPromotion]..sort((a, b) => a.ordre.compareTo(b.ordre)))
+            .where((c) => !c.estCloturee)
+            .firstOrNull;
+    // Les notes portent toujours sur une phase : l'onglet s'ouvre sur celle
+    // en cours plutôt que sur un écran vide.
+    final phaseParDefaut =
+        phaseUnique ?? (widget.notesSeulement ? phaseEnCours : null);
     final selectedClasse = _stageFilter != null
         ? _findById(classesDeLaDivision, _stageFilter, (c) => c.id)
         : _classeFilter == null
-        ? phaseUnique
+        ? phaseParDefaut
         : _findById(classesForDivision, _classeFilter, (c) => c.id);
 
     // Ce sur quoi porte l'écran. Un élève entre dans une promotion et suit
@@ -405,6 +416,7 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
     // été créées, donc dans celui où elles se suivent.
     final classeInscription =
         selectedClasse ??
+        phaseEnCours ??
         (phasesDeLaPromotion.isEmpty ? null : phasesDeLaPromotion.first);
 
     final classesRetenues = _stageFilter != null
@@ -492,12 +504,11 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
             }),
           ),
         ],
-        // Le rang des phases ne paraît que là où une promotion se découpe
-        // encore — la Formation Continue seule, depuis le 20/12/2026.
-        // Ailleurs la promotion n'a qu'un groupe : une rangée « Toutes les
-        // phases / FCB » n'y offre aucun choix, et elle ne filtre rien
-        // (c'est la promotion qui délimite l'effectif, voir
-        // `classesRetenues`). Elle ne faisait qu'encombrer la cascade.
+        // Le rang des phases ne paraît que là où une promotion se découpe —
+        // la Formation Continue, et de nouveau depuis le 29/12/2026 la
+        // Formation Initiale et les Spécialistes (FCB, CA1, CA2). Ailleurs
+        // la promotion n'a qu'un groupe : une rangée « Toutes les phases /
+        // FCB » n'y offrirait aucun choix.
         //
         // `!= false` et non `== true` : tant que la liste des divisions se
         // charge, on ne retire rien.
@@ -505,6 +516,9 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
             selectedDivision?.decoupeEnPhases != false) ...[
           const SizedBox(height: 12),
           _ClasseFilters(
+            // Les notes se lisent par phase : « Toutes les phases » n'y a
+            // pas de sens.
+            avecToutes: !widget.notesSeulement,
             classes: phasesDeLaPromotion,
             selected: selectedClasse?.id,
             onSelect: (id) => setState(() => _classeFilter = id),
@@ -513,7 +527,11 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
         // La répartition en sections ne paraît que sous une promotion : une
         // section n'existe pas ailleurs. Le bouton reste même quand il n'y
         // a encore aucune section — c'est par lui qu'on en crée.
-        if (promotionInscription != null) ...[
+        //
+        // Et seulement à la Scolarité (demande de l'école, 29/12/2026) :
+        // répartir les élèves est son affaire, non celle de l'Instruction.
+        if (promotionInscription != null &&
+            widget.bureau == Bureau.scolarite) ...[
           const SizedBox(height: 12),
           _SectionFilters(
             sections: sectionsDeLaPromotion,
@@ -994,8 +1012,10 @@ class _ClasseFilters extends StatelessWidget {
     required this.classes,
     required this.selected,
     required this.onSelect,
+    this.avecToutes = true,
   });
 
+  final bool avecToutes;
   final List<Classe> classes;
   final String? selected;
   final ValueChanged<String?> onSelect;
@@ -1006,11 +1026,12 @@ class _ClasseFilters extends StatelessWidget {
       spacing: 8,
       runSpacing: 8,
       children: [
-        FilterChipPill(
-          label: 'Toutes les phases',
-          selected: selected == null,
-          onTap: () => onSelect(null),
-        ),
+        if (avecToutes)
+          FilterChipPill(
+            label: 'Toutes les phases',
+            selected: selected == null,
+            onTap: () => onSelect(null),
+          ),
         for (final classe in classes)
           FilterChipPill(
             label: classe.nom,

@@ -30,7 +30,26 @@ const codeDivisionCommandement = 'commandement_logistique';
 /// `classes_rattachement`). Les requalifier en stages leur retirerait
 /// promotion ET sections. Ce qui disparaît est la machinerie du découpage,
 /// pas le rattachement.
-const codesDivisionsADecoupageEnPhases = <String>{'formation_continue'};
+///
+/// RETOUR DU DÉCOUPAGE LE 29 DÉCEMBRE 2026. L'école revient sur la règle :
+/// la Formation Initiale et les Spécialistes se suivent de nouveau par
+/// phases, que la base crée d'office avec la promotion — voir
+/// [codesDivisionsAPhasesDOffice].
+const codesDivisionsADecoupageEnPhases = <String>{
+  'formation_continue',
+  'formation_initiale',
+  'formation_specialistes',
+};
+
+/// Les divisions dont la promotion reçoit d'office ses trois phases — FCB,
+/// CA1, CA2 — à sa création (décision de l'école du 29/12/2026). Seule la
+/// première est ouverte ; chacune des suivantes s'ouvre à la clôture de la
+/// précédente, qui y fait monter les élèves actifs. On n'y ajoute pas de
+/// phase à la main : la Formation Continue, seule, compose les siennes.
+const codesDivisionsAPhasesDOffice = <String>{
+  'formation_initiale',
+  'formation_specialistes',
+};
 
 /// Le code de la Division de Formation Continue, qui ne forme que des
 /// stagiaires : elle n'a pas d'élèves (précision de l'école, 21/12/2026).
@@ -64,6 +83,9 @@ extension DivisionCursus on Division {
   /// On le lit au code, non au fait qu'elle instruise : voir
   /// [codesDivisionsADecoupageEnPhases] pour la règle et sa date.
   bool get decoupeEnPhases => codesDivisionsADecoupageEnPhases.contains(code);
+
+  /// Voir [codesDivisionsAPhasesDOffice].
+  bool get phasesCreeesDOffice => codesDivisionsAPhasesDOffice.contains(code);
 }
 
 /// La Division de Commandement et Logistique, si la liste la porte.
