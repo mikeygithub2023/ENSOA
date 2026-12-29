@@ -123,7 +123,10 @@ class _ParDivisionState extends ConsumerState<_ParDivision> {
     }).toList();
     final choisi = eleves.where((e) => e.id == _eleveId).firstOrNull;
 
-    final liste = Column(
+    // Les filtres tiennent toute la largeur, au-dessus de la liste et du
+    // dossier : serrés dans la colonne de gauche, les trois divisions
+    // passaient sur trois lignes.
+    final filtres = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Wrap(
@@ -152,7 +155,12 @@ class _ParDivisionState extends ConsumerState<_ParDivision> {
             _eleveId = null;
           }),
         ),
-        const SizedBox(height: 12),
+      ],
+    );
+
+    final liste = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
         TextField(
           decoration: const InputDecoration(
             prefixIcon: Icon(Icons.search),
@@ -231,22 +239,34 @@ class _ParDivisionState extends ConsumerState<_ParDivision> {
 
     return LayoutBuilder(
       builder: (context, contraintes) {
-        if (contraintes.maxWidth < 1100) return liste;
-        return Row(
+        final corps = contraintes.maxWidth < 1100
+            ? liste
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(width: 460, child: liste),
+                  const VerticalDivider(width: 32),
+                  Expanded(
+                    child: choisi == null
+                        ? const EmptyState(
+                            message:
+                                'Choisissez un élève ou un stagiaire pour voir ses '
+                                'appréciations.',
+                            icon: Icons.star_outline_rounded,
+                          )
+                        : _DossierEleve(
+                            key: ValueKey(choisi.id),
+                            eleve: choisi,
+                          ),
+                  ),
+                ],
+              );
+        return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SizedBox(width: 460, child: liste),
-            const VerticalDivider(width: 32),
-            Expanded(
-              child: choisi == null
-                  ? const EmptyState(
-                      message:
-                          'Choisissez un élève ou un stagiaire pour voir ses '
-                          'appréciations.',
-                      icon: Icons.star_outline_rounded,
-                    )
-                  : _DossierEleve(key: ValueKey(choisi.id), eleve: choisi),
-            ),
+            filtres,
+            const SizedBox(height: 12),
+            Expanded(child: corps),
           ],
         );
       },
