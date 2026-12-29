@@ -72,7 +72,9 @@ class _CoursScreenState extends ConsumerState<CoursScreen> {
         profil?.role == AppRole.commandantBrigade;
 
     final divisionUnique = divisions.length == 1 ? divisions.first : null;
-    final divisionFilter = divisionUnique?.id ?? _divisionFilter;
+    // De même, la première division d'emblée : il n'y a pas de « Toutes ».
+    final divisionFilter =
+        divisionUnique?.id ?? _divisionFilter ?? divisions.firstOrNull?.id;
 
     // Sous une division viennent, au même niveau, ses promotions et ses
     // stages. Une promotion mène ensuite à ses phases ; un stage se suffit
@@ -80,6 +82,12 @@ class _CoursScreenState extends ConsumerState<CoursScreen> {
     final promotionsDeLaDivision = divisionFilter == null
         ? const <Promotion>[]
         : ref.watch(promotionsParDivisionProvider(divisionFilter));
+
+    // Pas de « Toutes les promotions » ici : des cours se déposent dans une
+    // phase précise. L'écran s'ouvre sur la promotion la plus récente.
+    final promotionFilter =
+        _promotionFilter ??
+        (_stageFilter == null ? promotionsDeLaDivision.firstOrNull?.id : null);
 
     final classesDeLaDivision = divisionFilter == null
         ? const <Classe>[]
@@ -89,13 +97,13 @@ class _CoursScreenState extends ConsumerState<CoursScreen> {
         .where((c) => c.type == ClasseType.stage)
         .toList();
 
-    final phasesDeLaPromotion = _promotionFilter == null
+    final phasesDeLaPromotion = promotionFilter == null
         ? const <Classe>[]
         : classesDeLaDivision
               .where(
                 (c) =>
                     c.type == ClasseType.phase &&
-                    c.promotionId == _promotionFilter,
+                    c.promotionId == promotionFilter,
               )
               .toList();
 
@@ -143,9 +151,10 @@ class _CoursScreenState extends ConsumerState<CoursScreen> {
             promotions: promotionsDeLaDivision,
             stages: stagesDeLaDivision,
             choix: ChoixScolarite(
-              promotionId: _promotionFilter,
+              promotionId: promotionFilter,
               stageId: _stageFilter,
             ),
+            avecToutes: false,
             onChoix: (choix) => setState(() {
               _promotionFilter = choix.promotionId;
               _stageFilter = choix.stageId;

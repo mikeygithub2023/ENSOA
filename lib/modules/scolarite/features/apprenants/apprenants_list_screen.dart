@@ -331,7 +331,14 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
     // on entre directement dans cette division et l'écran s'ouvre sur ses
     // classes et stages.
     final divisionUnique = divisions.length == 1 ? divisions.first : null;
-    final divisionFilter = divisionUnique?.id ?? _divisionFilter;
+    // Les notes portent sur une phase précise : ni « Toutes » les
+    // divisions, ni « Toutes les promotions » n'y ont de sens (demande de
+    // l'école, 29/12/2026). L'onglet s'ouvre donc sur la première division,
+    // puis sur sa promotion la plus récente.
+    final divisionFilter =
+        divisionUnique?.id ??
+        _divisionFilter ??
+        (widget.notesSeulement ? divisions.firstOrNull?.id : null);
 
     // Sous une division viennent, au même niveau, ses promotions et ses
     // stages — la Division de Formation des Spécialistes a les deux. Une
@@ -339,6 +346,12 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
     final promotionsDeLaDivision = divisionFilter == null
         ? const <Promotion>[]
         : ref.watch(promotionsParDivisionProvider(divisionFilter));
+
+    final promotionFilter =
+        _promotionFilter ??
+        (widget.notesSeulement && _stageFilter == null
+            ? promotionsDeLaDivision.firstOrNull?.id
+            : null);
 
     final classesDeLaDivision = divisionFilter == null
         ? const <Classe>[]
@@ -352,13 +365,13 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
 
     // Les phases ne se montrent que sous une promotion retenue : sous
     // « toutes », il n'y a pas de rang intermédiaire à afficher.
-    final phasesDeLaPromotion = _promotionFilter == null
+    final phasesDeLaPromotion = promotionFilter == null
         ? const <Classe>[]
         : classesDeLaDivision
               .where(
                 (c) =>
                     c.type == ClasseType.phase &&
-                    c.promotionId == _promotionFilter,
+                    c.promotionId == promotionFilter,
               )
               .toList();
 
@@ -366,7 +379,7 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
     // toutes les phases de la promotion retenue.
     final classesForDivision = _stageFilter != null
         ? classesDeLaDivision.where((c) => c.id == _stageFilter).toList()
-        : _promotionFilter != null
+        : promotionFilter != null
         ? phasesDeLaPromotion
         : classesDeLaDivision;
 
@@ -406,10 +419,10 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
     // toutes ses phases : choisir une phase ne restreint donc pas
     // l'effectif, c'est la promotion qui le délimite. Un stage a le sien.
     // Nul sous « toutes » — la division entière est alors la portée.
-    final promotionInscription = _promotionFilter == null
+    final promotionInscription = promotionFilter == null
         ? null
         : promotionsDeLaDivision
-              .where((p) => p.id == _promotionFilter)
+              .where((p) => p.id == promotionFilter)
               .firstOrNull;
     // La phase où l'élève commence : celle qu'on regarde, sinon la
     // première du cursus — les phases arrivent dans l'ordre où elles ont
@@ -421,13 +434,13 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
 
     final classesRetenues = _stageFilter != null
         ? {_stageFilter!}
-        : _promotionFilter == null
+        : promotionFilter == null
         ? null
         : {for (final c in phasesDeLaPromotion) c.id};
 
-    final sectionsDeLaPromotion = _promotionFilter == null
+    final sectionsDeLaPromotion = promotionFilter == null
         ? const <Section>[]
-        : ref.watch(sectionsParPromotionProvider(_promotionFilter!));
+        : ref.watch(sectionsParPromotionProvider(promotionFilter));
 
     // Ceux que les onglets ont le droit de compter, nommément.
     //
@@ -473,8 +486,9 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
         if (divisionUnique == null)
           divisionsAsync.when(
             data: (_) => _DivisionFilters(
+              avecToutes: !widget.notesSeulement,
               divisions: divisions,
-              selected: _divisionFilter,
+              selected: divisionFilter,
               onSelect: (id) => setState(() {
                 _divisionFilter = id;
                 _promotionFilter = null;
@@ -493,9 +507,10 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
             promotions: promotionsDeLaDivision,
             stages: stagesDeLaDivision,
             choix: ChoixScolarite(
-              promotionId: _promotionFilter,
+              promotionId: promotionFilter,
               stageId: _stageFilter,
             ),
+            avecToutes: !widget.notesSeulement,
             onChoix: (choix) => setState(() {
               _promotionFilter = choix.promotionId;
               _stageFilter = choix.stageId;
@@ -977,7 +992,10 @@ class _DivisionFilters extends StatelessWidget {
     required this.divisions,
     required this.selected,
     required this.onSelect,
+    this.avecToutes = true,
   });
+
+  final bool avecToutes;
 
   final List<Division> divisions;
   final String? selected;
@@ -989,11 +1007,12 @@ class _DivisionFilters extends StatelessWidget {
       spacing: 8,
       runSpacing: 8,
       children: [
-        FilterChipPill(
-          label: 'Toutes',
-          selected: selected == null,
-          onTap: () => onSelect(null),
-        ),
+        if (avecToutes)
+          FilterChipPill(
+            label: 'Toutes',
+            selected: selected == null,
+            onTap: () => onSelect(null),
+          ),
         for (final division in divisions)
           FilterChipPill(
             label: division.nom,

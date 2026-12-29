@@ -36,6 +36,22 @@
 -- --- 1. La règle du 20/12 tombe --------------------------------------------
 drop trigger if exists une_seule_phase_hors_decoupage on scolarite.classes;
 
+-- --- 1 bis. Un nom de phase est unique dans SA PROMOTION ---------------------
+-- La contrainte d'origine voulait un nom unique dans la division : deux
+-- promotions de la Formation Initiale ne pouvaient pas avoir chacune leur
+-- FCB (premier passage de cette migration, refusé le 29/12/2026 sur
+-- « classes_division_id_type_nom_key »). Une phase est désormais unique par
+-- promotion ; un stage, qui n'a pas de promotion, reste unique dans sa
+-- division.
+alter table scolarite.classes
+  drop constraint if exists classes_division_id_type_nom_key;
+create unique index if not exists classes_nom_unique_par_promotion
+  on scolarite.classes (promotion_id, nom)
+  where promotion_id is not null;
+create unique index if not exists classes_nom_unique_hors_promotion
+  on scolarite.classes (division_id, type, nom)
+  where promotion_id is null;
+
 -- --- 2. Une seule phase ouverte, sauf création d'office ---------------------
 create or replace function scolarite.trg_classe_rang_et_unicite()
 returns trigger
