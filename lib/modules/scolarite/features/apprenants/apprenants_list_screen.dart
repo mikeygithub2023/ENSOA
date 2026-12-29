@@ -16,6 +16,7 @@ import '../../shared/widgets/filtres_scolarite.dart';
 import '../../shared/widgets/pdf_preview_dialog.dart';
 import '../matieres/providers/matieres_providers.dart';
 import 'bureaux.dart';
+import 'appreciations_tab_view.dart';
 import 'entity_tabs.dart';
 import 'import_apprenants_dialog.dart';
 import 'liste_apprenants_pdf.dart';
@@ -35,6 +36,7 @@ class ApprenantsListScreen extends ConsumerStatefulWidget {
     super.key,
     this.bureau = Bureau.instruction,
     this.notesSeulement = false,
+    this.appreciationsSeulement = false,
   });
 
   final Bureau bureau;
@@ -44,12 +46,21 @@ class ApprenantsListScreen extends ConsumerStatefulWidget {
   /// liste nominative. Voir `ongletsDuBureau`.
   final bool notesSeulement;
 
+  /// L'onglet « Appréciations » de la rubrique Instruction (29/12/2026) :
+  /// les mêmes filtres, et les seules appréciations de la phase retenue.
+  final bool appreciationsSeulement;
+
   @override
   ConsumerState<ApprenantsListScreen> createState() =>
       _ApprenantsListScreenState();
 }
 
 class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
+  /// Notes et appréciations portent sur une phase précise : ni « Toutes »
+  /// les divisions, ni « Toutes les promotions » n'y ont de sens.
+  bool get _portePrecise =>
+      widget.notesSeulement || widget.appreciationsSeulement;
+
   String? _divisionFilter;
   String? _classeFilter;
   String? _promotionFilter;
@@ -338,7 +349,7 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
     final divisionFilter =
         divisionUnique?.id ??
         _divisionFilter ??
-        (widget.notesSeulement ? divisions.firstOrNull?.id : null);
+        (_portePrecise ? divisions.firstOrNull?.id : null);
 
     // Sous une division viennent, au même niveau, ses promotions et ses
     // stages — la Division de Formation des Spécialistes a les deux. Une
@@ -349,7 +360,7 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
 
     final promotionFilter =
         _promotionFilter ??
-        (widget.notesSeulement && _stageFilter == null
+        (_portePrecise && _stageFilter == null
             ? promotionsDeLaDivision.firstOrNull?.id
             : null);
 
@@ -407,8 +418,7 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
             .firstOrNull;
     // Les notes portent toujours sur une phase : l'onglet s'ouvre sur celle
     // en cours plutôt que sur un écran vide.
-    final phaseParDefaut =
-        phaseUnique ?? (widget.notesSeulement ? phaseEnCours : null);
+    final phaseParDefaut = phaseUnique ?? (_portePrecise ? phaseEnCours : null);
     final selectedClasse = _stageFilter != null
         ? _findById(classesDeLaDivision, _stageFilter, (c) => c.id)
         : _classeFilter == null
@@ -472,11 +482,18 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SectionHeader(
-          title: widget.notesSeulement ? 'Notes' : widget.bureau.titreEffectif,
+          title: widget.appreciationsSeulement
+              ? 'Appréciations'
+              : widget.notesSeulement
+              ? 'Notes'
+              : widget.bureau.titreEffectif,
         ),
         const SizedBox(height: 4),
         Text(
-          widget.notesSeulement
+          widget.appreciationsSeulement
+              ? 'Les appréciations hebdomadaires portées par les cadres sur '
+                    'la promotion ou le stage retenu.'
+              : widget.notesSeulement
               ? 'Le contrôle continu, les examens et les résultats de la '
                     'promotion ou du stage retenu.'
               : widget.bureau.propos,
@@ -486,7 +503,7 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
         if (divisionUnique == null)
           divisionsAsync.when(
             data: (_) => _DivisionFilters(
-              avecToutes: !widget.notesSeulement,
+              avecToutes: !_portePrecise,
               divisions: divisions,
               selected: divisionFilter,
               onSelect: (id) => setState(() {
@@ -510,7 +527,7 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
               promotionId: promotionFilter,
               stageId: _stageFilter,
             ),
-            avecToutes: !widget.notesSeulement,
+            avecToutes: !_portePrecise,
             onChoix: (choix) => setState(() {
               _promotionFilter = choix.promotionId;
               _stageFilter = choix.stageId;
@@ -533,7 +550,7 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
           _ClasseFilters(
             // Les notes se lisent par phase : « Toutes les phases » n'y a
             // pas de sens.
-            avecToutes: !widget.notesSeulement,
+            avecToutes: !_portePrecise,
             classes: phasesDeLaPromotion,
             selected: selectedClasse?.id,
             onSelect: (id) => setState(() => _classeFilter = id),
@@ -582,12 +599,19 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
         // saisie y est fermée : on n'enregistre pas une permission sans dire
         // dans quelle phase.
         Expanded(
-          child: widget.notesSeulement && selectedClasse == null
+          child: _portePrecise && selectedClasse == null
               ? const EmptyState(
                   message:
                       'Choisissez une division, puis une promotion ou un '
-                      'stage, pour voir ses notes.',
+                      'stage.',
                   icon: Icons.grading_outlined,
+                )
+              : widget.appreciationsSeulement
+              ? AppreciationsTabView(
+                  division: selectedDivision,
+                  classe: selectedClasse,
+                  classesRetenues: classesRetenues,
+                  apprenantsRetenus: apprenantsRetenus,
                 )
               : EntityTabsView(
                   notesSeulement: widget.notesSeulement,

@@ -55,9 +55,10 @@ List<OngletEffectif> ongletsDuBureau(
     // Les appréciations sont passées de la Scolarité à l'Instruction
     // (demande de l'école, 29/12/2026) : elles jugent l'élève en cours
     // d'instruction, à côté de ses notes.
+    // Dans la rubrique Instruction, les appréciations ont leur propre onglet
+    // (29/12/2026) : « Notes » ne garde que la notation.
     Bureau.instruction when notesSeulement => [
       if (avecClasse) ...[OngletEffectif.controles, OngletEffectif.resultats],
-      OngletEffectif.appreciations,
     ],
     Bureau.instruction => [
       OngletEffectif.effectif,

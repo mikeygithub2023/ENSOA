@@ -82,11 +82,7 @@ void main() {
           avecClasse: true,
           notesSeulement: true,
         ),
-        [
-          OngletEffectif.controles,
-          OngletEffectif.resultats,
-          OngletEffectif.appreciations,
-        ],
+        [OngletEffectif.controles, OngletEffectif.resultats],
       );
     });
 
@@ -156,10 +152,10 @@ void main() {
         OngletEffectif.appreciations,
       };
       for (final avecClasse in [true, false]) {
-        List<OngletEffectif> sansLesPropres(Bureau b) =>
-            ongletsDuBureau(b, avecClasse: avecClasse)
-                .where((o) => !propres.contains(o))
-                .toList();
+        List<OngletEffectif> sansLesPropres(Bureau b) => ongletsDuBureau(
+          b,
+          avecClasse: avecClasse,
+        ).where((o) => !propres.contains(o)).toList();
         expect(
           sansLesPropres(Bureau.personnel),
           sansLesPropres(Bureau.scolarite),
@@ -308,19 +304,16 @@ void main() {
 /// ne manient que des identifiants et ne pouvaient pas faire le partage
 /// eux-mêmes ; c'est l'écran qui le leur dit désormais, par
 /// `apprenantsDuBureau`.
-Apprenant _personne(
-  String id,
-  ApprenantType type, {
-  String? sectionId,
-}) => Apprenant(
-  id: id,
-  divisionId: 'div',
-  type: type,
-  nom: 'NOM',
-  prenom: id,
-  statut: ApprenantStatut.actif,
-  sectionId: sectionId,
-);
+Apprenant _personne(String id, ApprenantType type, {String? sectionId}) =>
+    Apprenant(
+      id: id,
+      divisionId: 'div',
+      type: type,
+      nom: 'NOM',
+      prenom: id,
+      statut: ApprenantStatut.actif,
+      sectionId: sectionId,
+    );
 
 final _ecole = <Apprenant>[
   _personne('e1', ApprenantType.eleve, sectionId: 's1'),
@@ -333,24 +326,26 @@ final _ecole = <Apprenant>[
 void epreuvesDuPartageParBureau() {
   group('chacun son effectif', () {
     test('la scolarité ne tient que les élèves et les stagiaires', () {
-      expect(
-        apprenantsDuBureau(_ecole, bureau: Bureau.scolarite),
-        {'e1', 'e2', 'st1'},
-      );
+      expect(apprenantsDuBureau(_ecole, bureau: Bureau.scolarite), {
+        'e1',
+        'e2',
+        'st1',
+      });
     });
 
     test('les ressources humaines ne tiennent que le personnel', () {
-      expect(
-        apprenantsDuBureau(_ecole, bureau: Bureau.personnel),
-        {'p1', 'p2'},
-      );
+      expect(apprenantsDuBureau(_ecole, bureau: Bureau.personnel), {
+        'p1',
+        'p2',
+      });
     });
 
     test('l\'instruction ne tient pas le personnel non plus', () {
-      expect(
-        apprenantsDuBureau(_ecole, bureau: Bureau.instruction),
-        {'e1', 'e2', 'st1'},
-      );
+      expect(apprenantsDuBureau(_ecole, bureau: Bureau.instruction), {
+        'e1',
+        'e2',
+        'st1',
+      });
     });
 
     test('la section retenue restreint encore, sans mêler les bureaux', () {
