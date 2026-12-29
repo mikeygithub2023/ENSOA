@@ -53,17 +53,17 @@ class AdministrationScreen extends ConsumerWidget {
         // de service du soutien technique n'a pas à y toucher.
         if (peut(Permission.administrerScolarite))
           ('Espaces élèves', () => const EspacesElevesScreen()),
+        // Les appréciations de toute l'école, division par division, avec
+        // le catalogue des rubriques — que seul l'administrateur amende, la
+        // base le tient pour dit.
+        if (peut(Permission.administrerPlateforme))
+          ('Appréciations', () => const AppreciationsAdminScreen()),
         if (peut(Permission.gererMatieres)) ...[
           ('Promotions', () => const PromotionsTab()),
           ('Phases / Stages', () => const ClassesTab()),
         ],
         if (peut(Permission.editerBulletins))
           ('Bulletins', () => const BulletinsScreen()),
-        // Les appréciations de toute l'école, division par division, avec
-        // le catalogue des rubriques — que seul l'administrateur amende, la
-        // base le tient pour dit.
-        if (peut(Permission.administrerPlateforme))
-          ('Appréciations', () => const AppreciationsAdminScreen()),
       ],
     );
   }
