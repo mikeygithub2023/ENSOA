@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:sig_ensoa/core/erreurs.dart';
 import 'package:sig_ensoa/core/theme.dart' hide AlertLevel, AlertLevelColor;
+import 'package:sig_ensoa/modules/scolarite/compat.dart';
 import '../../shared/widgets/common.dart';
 import '../../models/apprenant.dart';
 import '../../models/appreciation.dart';
@@ -45,7 +46,7 @@ class AppreciationsSection extends ConsumerWidget {
                     _Evolution(apprenantId: apprenant.id),
                     const SizedBox(height: 12),
                     for (final a in liste)
-                      _CarteAppreciation(
+                      CarteAppreciation(
                         appreciation: a,
                         apprenant: apprenant,
                         peutEcrire: peutEcrire,
@@ -176,8 +177,11 @@ class _Tendance extends StatelessWidget {
 
 /// Une appréciation : sa semaine, ses étoiles, son observation, et son
 /// auteur nommé en dessous.
-class _CarteAppreciation extends ConsumerWidget {
-  const _CarteAppreciation({
+///
+/// Elle sert à la fiche de l'élève et au détail de l'onglet Appréciations.
+class CarteAppreciation extends ConsumerWidget {
+  const CarteAppreciation({
+    super.key,
     required this.appreciation,
     required this.apprenant,
     required this.peutEcrire,
@@ -189,14 +193,72 @@ class _CarteAppreciation extends ConsumerWidget {
   final bool peutEcrire;
   final List<RubriqueAppreciation> rubriques;
 
+  Future<void> _supprimer(BuildContext context, WidgetRef ref) async {
+    final auteur = appreciation.auteurNom.isEmpty
+        ? ''
+        : ' de ${appreciation.auteurNom}';
+    final oui = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Supprimer cette appréciation ?'),
+        content: Text(
+          "L'appréciation$auteur sur ${apprenant.nom} ${apprenant.prenom}, "
+          'semaine du ${libelleSemaine(appreciation.semaine)}, sera '
+          'définitivement retirée, étoiles et observation comprises.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Supprimer'),
+          ),
+        ],
+      ),
+    );
+    if (oui != true || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref
+          .read(appreciationsRepositoryProvider)
+          .supprimer(appreciation.id);
+      ref.invalidate(appreciationsApprenantProvider(apprenant.id));
+      ref.invalidate(moyennesEleveProvider(apprenant.id));
+      ref.invalidate(appreciationsSemaineProvider(appreciation.semaine));
+      ref.invalidate(appreciationsDivisionProvider(apprenant.divisionId));
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Appréciation supprimée.'),
+          backgroundColor: AppColors.success,
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(messageErreur(e)),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final moyenne = appreciation.moyenne;
-    // Seul l'auteur corrige la sienne, et seulement tant que la semaine est
-    // ouverte. La base tranche pour de bon ; l'écran évite de proposer un
-    // geste qui serait refusé.
+    // L'auteur corrige ou retire la sienne tant que la semaine est ouverte ;
+    // l'administrateur, toute appréciation, en tout temps. Ce sont les
+    // règles de la base (`appreciations_update`, `appreciations_delete`) :
+    // l'écran évite de proposer un geste qui serait refusé.
+    final moi = ref.watch(currentProfileProvider).value;
     final corrigeable =
-        peutEcrire && semaineOuverte(appreciation.semaine);
+        peutEcrire &&
+        (moi?.role == AppRole.admin ||
+            (moi != null &&
+                appreciation.auteurId == moi.id &&
+                semaineOuverte(appreciation.semaine)));
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -232,6 +294,17 @@ class _CarteAppreciation extends ConsumerWidget {
                     existante: appreciation,
                   ),
                 ),
+              if (corrigeable)
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Supprimer',
+                  icon: const Icon(
+                    Icons.delete_outline,
+                    size: 18,
+                    color: AppColors.danger,
+                  ),
+                  onPressed: () => _supprimer(context, ref),
+                ),
             ],
           ),
           const SizedBox(height: 8),
@@ -244,7 +317,9 @@ class _CarteAppreciation extends ConsumerWidget {
                     Expanded(child: Text(r.libelle)),
                     for (var i = 1; i <= 5; i++)
                       Icon(
-                        i <= n ? Icons.star_rounded : Icons.star_outline_rounded,
+                        i <= n
+                            ? Icons.star_rounded
+                            : Icons.star_outline_rounded,
                         size: 16,
                         color: i <= n ? AppColors.warning : AppColors.inkMuted,
                       ),
@@ -259,11 +334,7 @@ class _CarteAppreciation extends ConsumerWidget {
           // L'auteur sous l'appréciation : on sait qui a vu quoi.
           Row(
             children: [
-              Icon(
-                Icons.person_outline,
-                size: 14,
-                color: AppColors.inkMuted,
-              ),
+              Icon(Icons.person_outline, size: 14, color: AppColors.inkMuted),
               const SizedBox(width: 4),
               Text(
                 appreciation.auteurNom.isEmpty

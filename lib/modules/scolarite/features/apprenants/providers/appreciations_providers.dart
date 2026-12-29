@@ -62,3 +62,11 @@ final moyennesPromotionProvider = FutureProvider.autoDispose
           .watch(appreciationsRepositoryProvider)
           .fetchMoyennesPromotion(promotionId);
     });
+
+/// Toutes les appréciations d'une division — la vue de l'administrateur.
+final appreciationsDivisionProvider = FutureProvider.autoDispose
+    .family<List<Appreciation>, String>((ref, divisionId) {
+      return ref
+          .watch(appreciationsRepositoryProvider)
+          .fetchParDivision(divisionId);
+    });

@@ -211,55 +211,67 @@ Future<void> showCatalogueDecorationsDialog(BuildContext context) {
 /// départ, et a dit qu'elle verrait à l'usage. C'est donc un point de
 /// départ qu'on amende, et non une liste à inventer.
 Future<void> showRubriquesAppreciationDialog(BuildContext context) {
-  return _ouvrir(
-    context,
-    _Pilote(
-      titre: "Rubriques d'appréciation",
-      consigne:
-          "Ce sur quoi les cadres apprécient les élèves, dans l'ordre où "
-          "les rubriques se présentent à la saisie. Une rubrique retirée du "
-          "service se désactive plutôt que de s'effacer : les appréciations "
-          "déjà portées gardent leur sens.",
-      nomSingulier: 'rubrique',
-      avecObligatoire: false,
-      lire: (ref) => [
-        for (final r
-            in ref.watch(toutesLesRubriquesAppreciationProvider).value ?? [])
-          _Entree(
-            id: r.id,
-            libelle: r.libelle,
-            ordre: r.ordre,
-            active: r.active,
-            obligatoire: false,
-          ),
-      ],
-      creer: (ref, {required libelle, required ordre, required obligatoire}) =>
-          ref
-              .read(appreciationsRepositoryProvider)
-              .creerRubrique(libelle: libelle, ordre: ordre),
-      modifier:
-          (
-            ref,
-            id, {
-            required libelle,
-            required ordre,
-            required obligatoire,
-            required active,
-          }) => ref
-              .read(appreciationsRepositoryProvider)
-              .modifierRubrique(
-                id,
-                libelle: libelle,
-                ordre: ordre,
-                active: active,
-              ),
-      supprimer: (ref, id) =>
-          ref.read(appreciationsRepositoryProvider).supprimerRubrique(id),
-      rafraichir: (ref) {
-        ref.invalidate(toutesLesRubriquesAppreciationProvider);
-        ref.invalidate(rubriquesAppreciationProvider);
-      },
-    ),
+  return _ouvrir(context, _piloteRubriques());
+}
+
+/// Les rubriques d'appréciation tenues en page : l'onglet « Rubriques
+/// d'appréciation » de l'Administration (demande de l'école, 29/12/2026).
+/// C'est le même catalogue que la fenêtre, sans cadre ni bouton Fermer.
+class RubriquesAppreciationPage extends StatelessWidget {
+  const RubriquesAppreciationPage({super.key});
+
+  @override
+  Widget build(BuildContext context) =>
+      _CatalogueDialog(pilote: _piloteRubriques(), enPage: true);
+}
+
+_Pilote _piloteRubriques() {
+  return _Pilote(
+    titre: "Rubriques d'appréciation",
+    consigne:
+        "Ce sur quoi les cadres apprécient les élèves, dans l'ordre où "
+        "les rubriques se présentent à la saisie. Une rubrique retirée du "
+        "service se désactive plutôt que de s'effacer : les appréciations "
+        "déjà portées gardent leur sens.",
+    nomSingulier: 'rubrique',
+    avecObligatoire: false,
+    lire: (ref) => [
+      for (final r
+          in ref.watch(toutesLesRubriquesAppreciationProvider).value ?? [])
+        _Entree(
+          id: r.id,
+          libelle: r.libelle,
+          ordre: r.ordre,
+          active: r.active,
+          obligatoire: false,
+        ),
+    ],
+    creer: (ref, {required libelle, required ordre, required obligatoire}) =>
+        ref
+            .read(appreciationsRepositoryProvider)
+            .creerRubrique(libelle: libelle, ordre: ordre),
+    modifier:
+        (
+          ref,
+          id, {
+          required libelle,
+          required ordre,
+          required obligatoire,
+          required active,
+        }) => ref
+            .read(appreciationsRepositoryProvider)
+            .modifierRubrique(
+              id,
+              libelle: libelle,
+              ordre: ordre,
+              active: active,
+            ),
+    supprimer: (ref, id) =>
+        ref.read(appreciationsRepositoryProvider).supprimerRubrique(id),
+    rafraichir: (ref) {
+      ref.invalidate(toutesLesRubriquesAppreciationProvider);
+      ref.invalidate(rubriquesAppreciationProvider);
+    },
   );
 }
 
@@ -275,9 +287,13 @@ Future<void> _ouvrir(BuildContext context, _Pilote pilote) {
 }
 
 class _CatalogueDialog extends ConsumerStatefulWidget {
-  const _CatalogueDialog({required this.pilote});
+  const _CatalogueDialog({required this.pilote, this.enPage = false});
 
   final _Pilote pilote;
+
+  /// Dans un onglet plutôt qu'une fenêtre : il prend la place qu'on lui
+  /// donne, et n'a rien à fermer.
+  final bool enPage;
 
   @override
   ConsumerState<_CatalogueDialog> createState() => _CatalogueDialogState();
@@ -444,41 +460,44 @@ class _CatalogueDialogState extends ConsumerState<_CatalogueDialog> {
     final hauteur = taille.height - 48 < 680 ? taille.height - 48 : 680.0;
     final entrees = widget.pilote.lire(ref);
 
+    final bord = widget.enPage ? 0.0 : 24.0;
     return SizedBox(
-      width: largeur,
-      height: hauteur,
+      width: widget.enPage ? null : largeur,
+      height: widget.enPage ? null : hauteur,
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 20, 12, 0),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    widget.pilote.titre,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.ink,
+          if (!widget.enPage)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 20, 12, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.pilote.titre,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
+                      ),
                     ),
                   ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-              ],
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
             ),
-          ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+            padding: EdgeInsets.fromLTRB(bord, widget.enPage ? 0 : 8, bord, 0),
             child: Text(
               widget.pilote.consigne,
               style: const TextStyle(color: AppColors.inkMuted, fontSize: 13),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+            padding: EdgeInsets.fromLTRB(bord, 16, bord, 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -553,7 +572,7 @@ class _CatalogueDialogState extends ConsumerState<_CatalogueDialog> {
                     icon: Icons.playlist_add,
                   )
                 : ListView.separated(
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    padding: EdgeInsets.symmetric(horizontal: bord),
                     itemCount: entrees.length,
                     separatorBuilder: (_, _) => const Divider(height: 1),
                     itemBuilder: (context, i) {
@@ -638,27 +657,28 @@ class _CatalogueDialogState extends ConsumerState<_CatalogueDialog> {
                     },
                   ),
           ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-            decoration: const BoxDecoration(
-              border: Border(top: BorderSide(color: AppColors.border)),
-            ),
-            child: Row(
-              children: [
-                if (_occupe)
-                  const SizedBox(
-                    height: 18,
-                    width: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+          if (!widget.enPage)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+              decoration: const BoxDecoration(
+                border: Border(top: BorderSide(color: AppColors.border)),
+              ),
+              child: Row(
+                children: [
+                  if (_occupe)
+                    const SizedBox(
+                      height: 18,
+                      width: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  const Spacer(),
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('Fermer'),
                   ),
-                const Spacer(),
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Fermer'),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
         ],
       ),
     );

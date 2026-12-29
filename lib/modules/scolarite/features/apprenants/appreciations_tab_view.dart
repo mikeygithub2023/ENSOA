@@ -23,7 +23,7 @@ import '../../models/classe.dart';
 import '../../models/division.dart';
 import '../../shared/widgets/common.dart';
 import 'appreciation_dialog.dart';
-import 'catalogues_rh_dialog.dart';
+import 'appreciations_section.dart';
 import 'portee_promotion.dart';
 import 'providers/apprenants_providers.dart';
 import 'providers/appreciations_providers.dart';
@@ -67,9 +67,7 @@ class _AppreciationsTabViewState extends ConsumerState<AppreciationsTabView> {
 
     final semaineAsync = ref.watch(appreciationsSemaineProvider(_semaine));
     final precedenteAsync = ref.watch(
-      appreciationsSemaineProvider(
-        _semaine.subtract(const Duration(days: 7)),
-      ),
+      appreciationsSemaineProvider(_semaine.subtract(const Duration(days: 7))),
     );
 
     final role = ref.watch(currentProfileProvider).value?.role;
@@ -90,14 +88,8 @@ class _AppreciationsTabViewState extends ConsumerState<AppreciationsTabView> {
                 onChange: (s) => setState(() => _semaine = s),
               ),
             ),
-            // Le catalogue est commun à l'école : seul l'administrateur
-            // l'amende, et la base le tient pour dit.
-            if (role == AppRole.admin)
-              TextButton.icon(
-                onPressed: () => showRubriquesAppreciationDialog(context),
-                icon: const Icon(Icons.tune, size: 18),
-                label: const Text('Rubriques'),
-              ),
+            // Le catalogue des rubriques se tient dans l'Administration,
+            // onglet « Rubriques d'appréciation » (29/12/2026).
           ],
         ),
         const SizedBox(height: 12),
@@ -205,9 +197,8 @@ class _Liste extends StatelessWidget {
       if (eleves.any((e) => e.id == a.apprenantId)) ...a.etoiles.values,
   ];
 
-  double? _moyenne(List<int> etoiles) => etoiles.isEmpty
-      ? null
-      : etoiles.reduce((a, b) => a + b) / etoiles.length;
+  double? _moyenne(List<int> etoiles) =>
+      etoiles.isEmpty ? null : etoiles.reduce((a, b) => a + b) / etoiles.length;
 
   @override
   Widget build(BuildContext context) {
@@ -239,12 +230,23 @@ class _Liste extends StatelessWidget {
               final siennes = duJour
                   .where((a) => a.apprenantId == e.id)
                   .toList();
-              final valeurs = [
-                for (final a in siennes) ...a.etoiles.values,
-              ];
+              final valeurs = [for (final a in siennes) ...a.etoiles.values];
               final moyenne = _moyenne(valeurs);
               return ListTile(
                 contentPadding: EdgeInsets.zero,
+                // Ouvrir l'élève montre ce qui lui a été porté cette
+                // semaine-là, rubrique par rubrique, et le corriger ou le
+                // retirer (demande de l'école, 29/12/2026).
+                onTap: siennes.isEmpty
+                    ? null
+                    : () => showDialog<void>(
+                        context: context,
+                        builder: (_) => _DetailDeLaSemaine(
+                          apprenant: e,
+                          semaine: semaine,
+                          peutEcrire: peutEcrire,
+                        ),
+                      ),
                 title: Text('${e.nom} ${e.prenom}'),
                 subtitle: Text(
                   siennes.isEmpty
@@ -277,12 +279,33 @@ class _Liste extends StatelessWidget {
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                     ],
+                    if (siennes.isNotEmpty)
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        color: AppColors.inkMuted,
+                      ),
                     if (peutEcrire && semaineOuverte(semaine))
-                      IconButton(
-                        tooltip: 'Porter une appréciation',
-                        icon: const Icon(Icons.star_rounded, size: 18),
-                        onPressed: () =>
-                            showAppreciationDialog(context, apprenant: e),
+                      Consumer(
+                        builder: (context, ref, _) {
+                          // Un cadre n'en porte qu'une par élève et par
+                          // semaine : s'il l'a déjà portée, l'étoile la
+                          // rouvre pour la corriger.
+                          final moi = ref.watch(currentProfileProvider).value;
+                          final mienne = siennes
+                              .where((a) => a.auteurId == moi?.id)
+                              .firstOrNull;
+                          return IconButton(
+                            tooltip: mienne == null
+                                ? 'Porter une appréciation'
+                                : 'Corriger mon appréciation',
+                            icon: const Icon(Icons.star_rounded, size: 18),
+                            onPressed: () => showAppreciationDialog(
+                              context,
+                              apprenant: e,
+                              existante: mienne,
+                            ),
+                          );
+                        },
                       ),
                   ],
                 ),
@@ -291,6 +314,100 @@ class _Liste extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Ce qui a été porté sur un élève une semaine donnée : une carte par cadre,
+/// avec de quoi la corriger ou la retirer quand on en a le droit.
+class _DetailDeLaSemaine extends ConsumerWidget {
+  const _DetailDeLaSemaine({
+    required this.apprenant,
+    required this.semaine,
+    required this.peutEcrire,
+  });
+
+  final Apprenant apprenant;
+  final DateTime semaine;
+  final bool peutEcrire;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final rubriques =
+        ref.watch(rubriquesAppreciationProvider).value ??
+        const <RubriqueAppreciation>[];
+    final siennes =
+        (ref.watch(appreciationsSemaineProvider(semaine)).value ??
+                const <Appreciation>[])
+            .where((a) => a.apprenantId == apprenant.id)
+            .toList();
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      insetPadding: const EdgeInsets.all(24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560, maxHeight: 640),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 20, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${apprenant.nom} ${apprenant.prenom}',
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        Text(
+                          'Semaine du ${libelleSemaine(semaine)}',
+                          style: const TextStyle(color: AppColors.inkMuted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Fermer',
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Flexible(
+                child: siennes.isEmpty
+                    ? const Padding(
+                        padding: EdgeInsets.only(bottom: 16),
+                        child: Text(
+                          'Aucune appréciation cette semaine.',
+                          style: TextStyle(color: AppColors.inkMuted),
+                        ),
+                      )
+                    : ListView(
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.only(right: 8),
+                        children: [
+                          for (final a in siennes)
+                            CarteAppreciation(
+                              appreciation: a,
+                              apprenant: apprenant,
+                              peutEcrire: peutEcrire,
+                              rubriques: rubriques,
+                            ),
+                        ],
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -346,10 +463,7 @@ class _Bandeau extends StatelessWidget {
           if (generale != null)
             Text(
               generale!.toStringAsFixed(2),
-              style: const TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w600,
-              ),
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
             ),
           if (ecart != null) ...[
             const SizedBox(width: 10),

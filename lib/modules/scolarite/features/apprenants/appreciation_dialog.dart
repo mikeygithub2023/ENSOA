@@ -107,6 +107,9 @@ class _AppreciationDialogState extends ConsumerState<_AppreciationDialog> {
       ref.invalidate(appreciationsApprenantProvider(widget.apprenant.id));
       ref.invalidate(moyennesEleveProvider(widget.apprenant.id));
       ref.invalidate(appreciationsSemaineProvider(_semaine));
+      ref.invalidate(
+        appreciationsDivisionProvider(widget.apprenant.divisionId),
+      );
       if (!mounted) return;
       final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).pop();
@@ -139,7 +142,9 @@ class _AppreciationDialogState extends ConsumerState<_AppreciationDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              _correction ? 'Corriger l\'appréciation' : 'Porter une appréciation',
+              _correction
+                  ? 'Corriger l\'appréciation'
+                  : 'Porter une appréciation',
               style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: 4),
@@ -218,10 +223,7 @@ class _AppreciationDialogState extends ConsumerState<_AppreciationDialog> {
                         ? 'Aucune rubrique renseignée.'
                         : '${_etoiles.length} rubrique(s) renseignée(s) · '
                               'moyenne ${_moyenneAffichee()}',
-                    style: TextStyle(
-                      color: AppColors.inkMuted,
-                      fontSize: 13,
-                    ),
+                    style: TextStyle(color: AppColors.inkMuted, fontSize: 13),
                   ),
                 ),
                 TextButton(
@@ -327,7 +329,9 @@ class _LigneRubrique extends StatelessWidget {
               visualDensity: VisualDensity.compact,
               tooltip: libelleEtoiles(n),
               icon: Icon(
-                (etoiles ?? 0) >= n ? Icons.star_rounded : Icons.star_outline_rounded,
+                (etoiles ?? 0) >= n
+                    ? Icons.star_rounded
+                    : Icons.star_outline_rounded,
                 color: (etoiles ?? 0) >= n
                     ? AppColors.warning
                     : AppColors.inkMuted,

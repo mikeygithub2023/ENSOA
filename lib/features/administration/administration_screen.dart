@@ -7,6 +7,7 @@ import '../../core/roles.dart';
 import '../../core/theme.dart';
 import '../../models/profil.dart';
 import '../../modules/scolarite/features/admin/espaces_eleves_screen.dart';
+import '../../modules/scolarite/features/admin/appreciations_admin_screen.dart';
 import '../../modules/scolarite/features/bulletins/bulletins_screen.dart';
 import '../../modules/scolarite/features/matieres/matieres_screen.dart';
 import '../../modules/scolarite/features/matieres/promotions_tab.dart';
@@ -58,6 +59,11 @@ class AdministrationScreen extends ConsumerWidget {
         ],
         if (peut(Permission.editerBulletins))
           ('Bulletins', () => const BulletinsScreen()),
+        // Les appréciations de toute l'école, division par division, avec
+        // le catalogue des rubriques — que seul l'administrateur amende, la
+        // base le tient pour dit.
+        if (peut(Permission.administrerPlateforme))
+          ('Appréciations', () => const AppreciationsAdminScreen()),
       ],
     );
   }

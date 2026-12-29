@@ -114,6 +114,44 @@ class AppreciationsRepository {
     return rows.map(Appreciation.fromJson).toList();
   }
 
+  /// Toutes celles d'une division, toutes semaines confondues — la vue de
+  /// l'administrateur (Administration › Appréciations).
+  Future<List<Appreciation>> fetchParDivision(String divisionId) async {
+    final rows = await scolarite
+        .from(_appreciations)
+        .select('$_avecEtoiles, apprenants!inner(division_id)')
+        .eq('apprenants.division_id', divisionId)
+        .order('semaine', ascending: false)
+        .order('auteur_nom', ascending: true);
+    return rows.map(Appreciation.fromJson).toList();
+  }
+
+  /// Demande au serveur une synthèse des observations portées sur un élève.
+  /// La fonction relit elle-même les appréciations ; elle est réservée à
+  /// l'administrateur.
+  Future<SyntheseAppreciations> synthetiser(String apprenantId) async {
+    final reponse = await supabase.functions.invoke(
+      'synthese-appreciations',
+      body: {'apprenant_id': apprenantId},
+    );
+    final data = reponse.data;
+    if (data is Map && data['error'] != null) {
+      throw Exception(data['error'].toString());
+    }
+    if (data is! Map) {
+      throw Exception("Le serveur n'a rien renvoyé d'exploitable.");
+    }
+    List<String> liste(Object? v) => [
+      for (final e in (v as List<dynamic>? ?? const [])) e.toString(),
+    ];
+    return SyntheseAppreciations(
+      synthese: data['synthese']?.toString() ?? '',
+      pointsForts: liste(data['points_forts']),
+      pointsATravailler: liste(data['points_a_travailler']),
+      evolution: data['evolution']?.toString() ?? '',
+    );
+  }
+
   /// Crée l'appréciation puis ses étoiles, et rend son identifiant.
   Future<String> creer(AppreciationDraft draft) async {
     final ligne = await scolarite
@@ -220,4 +258,20 @@ class AppreciationsRepository {
         )
         .toList();
   }
+}
+
+/// Ce que l'IA rend d'un dossier d'appréciations. Rien n'est enregistré :
+/// c'est une lecture, à refaire quand de nouvelles observations arrivent.
+class SyntheseAppreciations {
+  const SyntheseAppreciations({
+    required this.synthese,
+    required this.pointsForts,
+    required this.pointsATravailler,
+    required this.evolution,
+  });
+
+  final String synthese;
+  final List<String> pointsForts;
+  final List<String> pointsATravailler;
+  final String evolution;
 }
