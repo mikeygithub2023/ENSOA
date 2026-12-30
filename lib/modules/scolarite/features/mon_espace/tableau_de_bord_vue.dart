@@ -90,7 +90,7 @@ class TableauDeBordVue extends ConsumerWidget {
     final classeId = apprenant.classeId;
     final ressourcesAsync = classeId == null
         ? const AsyncValue<List<Cours>>.data(<Cours>[])
-        : ref.watch(coursByClasseProvider(classeId));
+        : ref.watch(mesRessourcesProvider);
     final compositionsAsync = ref.watch(mesCompositionsProvider);
     final absencesAsync = ref.watch(absencesByApprenantProvider(apprenant.id));
     final permissionsAsync = ref.watch(

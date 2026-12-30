@@ -645,7 +645,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            coursByClasseProvider.overrideWith((ref, _) async => ressources),
+            mesRessourcesProvider.overrideWith((ref) async => ressources),
             espaceEleveRepositoryProvider.overrideWithValue(
               _DepotFactice(
                 compositions: compositions,

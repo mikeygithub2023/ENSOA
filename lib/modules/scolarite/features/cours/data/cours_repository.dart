@@ -7,8 +7,39 @@ import 'package:sig_ensoa/core/session_fraiche.dart';
 import 'package:sig_ensoa/core/supabase_client.dart';
 import '../../../models/cours.dart';
 
-
 const _bucket = 'cours-documents';
+
+/// Où se dépose une ressource : un cours à un public, un exercice ou un
+/// devoir à une promotion (règle du 30/12/2026).
+///
+/// [divisionId] est la division qui dépose — celle de l'auteur quand elle
+/// dessert le public, sinon la première qui le dessert.
+class CibleRessource {
+  const CibleRessource.public(
+    PublicCours this.publicCours, {
+    required this.divisionId,
+  }) : promotionId = null,
+       nomPromotion = null;
+
+  const CibleRessource.promotion({
+    required String this.promotionId,
+    required String this.nomPromotion,
+    required this.divisionId,
+  }) : publicCours = null;
+
+  final PublicCours? publicCours;
+  final String? promotionId;
+  final String? nomPromotion;
+  final String divisionId;
+
+  /// Clé du fournisseur de la liste : deux cibles égales partagent la même.
+  String get cle => publicCours != null
+      ? 'public:${publicCours!.value}'
+      : 'promotion:$promotionId';
+
+  String get libelle =>
+      publicCours != null ? 'Cours ${publicCours!.label}' : nomPromotion!;
+}
 
 /// Données saisies pour un cours, un exercice ou un devoir. [fichier] et
 /// [fichierNom] ne sont renseignés que si l'utilisateur joint un document ;
@@ -16,7 +47,8 @@ const _bucket = 'cours-documents';
 class CoursDraft {
   const CoursDraft({
     required this.divisionId,
-    required this.classeId,
+    this.publicCours,
+    this.promotionId,
     required this.type,
     required this.titre,
     this.matiereId,
@@ -31,7 +63,8 @@ class CoursDraft {
   });
 
   final String divisionId;
-  final String classeId;
+  final PublicCours? publicCours;
+  final String? promotionId;
   final TypeRessource type;
   final String titre;
   final String? matiereId;
@@ -50,7 +83,11 @@ class CoursDraft {
   Map<String, dynamic> toJson() {
     return {
       'division_id': divisionId,
-      'classe_id': classeId,
+      // Un cours va à un public, le reste à une promotion : la base refuse
+      // tout autre mélange. Le stage d'avant la règle s'efface.
+      'public': type == TypeRessource.cours ? publicCours?.value : null,
+      'promotion_id': type == TypeRessource.cours ? null : promotionId,
+      'classe_id': null,
       'type': type.value,
       'titre': titre,
       'matiere_id': matiereId,
@@ -69,11 +106,30 @@ class CoursDraft {
 }
 
 class CoursRepository {
-  Future<List<Cours>> fetchByClasse(String classeId) async {
+  /// Les ressources d'une cible, la plus récente séance d'abord. Une clé
+  /// plutôt que la cible : c'est elle que porte le fournisseur.
+  Future<List<Cours>> fetchPourCle(String cle) async {
+    final (colonne, valeur) = switch (cle.split(':')) {
+      ['public', final v] => ('public', v),
+      ['promotion', final v] => ('promotion_id', v),
+      _ => throw ArgumentError.value(cle, 'cle'),
+    };
     final rows = await scolarite
         .from('cours')
         .select()
-        .eq('classe_id', classeId)
+        .eq(colonne, valeur)
+        .order('date_seance', ascending: false)
+        .order('created_at', ascending: false);
+    return rows.map(Cours.fromJson).toList();
+  }
+
+  /// Ce que l'élève connecté peut lire : la base en décide (cours de ses
+  /// publics, exercices et devoirs de sa promotion), d'où l'absence de
+  /// filtre ici.
+  Future<List<Cours>> fetchMesRessources() async {
+    final rows = await scolarite
+        .from('cours')
+        .select()
         .order('date_seance', ascending: false)
         .order('created_at', ascending: false);
     return rows.map(Cours.fromJson).toList();

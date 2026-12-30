@@ -20,32 +20,27 @@ import 'package:sig_ensoa/modules/scolarite/features/cours/providers/cours_provi
 import 'package:sig_ensoa/modules/scolarite/features/cours/qcm_editor_dialog.dart';
 import 'package:sig_ensoa/modules/scolarite/features/cours/register_cours_dialog.dart';
 import 'package:sig_ensoa/modules/scolarite/features/matieres/providers/matieres_providers.dart';
-import 'package:sig_ensoa/modules/scolarite/models/classe.dart';
+import 'package:sig_ensoa/modules/scolarite/features/cours/data/cours_repository.dart';
 import 'package:sig_ensoa/modules/scolarite/models/cours.dart';
 
-const _classe = Classe(
-  id: 'c-1',
-  divisionId: 'd-1',
-  type: ClasseType.phase,
-  nom: 'FCB',
+const _cible = CibleRessource.promotion(
   promotionId: 'p-1',
+  nomPromotion: '37ème promotion',
+  divisionId: 'd-1',
 );
 
-Cours _ressource(
-  TypeRessource type, {
-  String? fichierNom,
-  String? coursId,
-}) => Cours(
-  id: 'r-1',
-  divisionId: 'd-1',
-  classeId: 'c-1',
-  type: type,
-  titre: 'Topographie débutant',
-  coursId: coursId,
-  fichierNom: fichierNom,
-  fichierPath: fichierNom == null ? null : 'r-1.pdf',
-  createdAt: DateTime(2026, 11, 30),
-);
+Cours _ressource(TypeRessource type, {String? fichierNom, String? coursId}) =>
+    Cours(
+      id: 'r-1',
+      divisionId: 'd-1',
+      classeId: 'c-1',
+      type: type,
+      titre: 'Topographie débutant',
+      coursId: coursId,
+      fichierNom: fichierNom,
+      fichierPath: fichierNom == null ? null : 'r-1.pdf',
+      createdAt: DateTime(2026, 11, 30),
+    );
 
 Future<void> _ouvrirFormulaire(
   WidgetTester tester, {
@@ -60,6 +55,9 @@ Future<void> _ouvrirFormulaire(
     ProviderScope(
       overrides: [
         matieresCatalogueProvider.overrideWith((ref) async => const []),
+        coursEsoaSProvider.overrideWith(
+          (ref) async => [_ressource(TypeRessource.cours)],
+        ),
       ],
       child: MaterialApp(
         home: Scaffold(
@@ -67,8 +65,7 @@ Future<void> _ouvrirFormulaire(
             builder: (context) => TextButton(
               onPressed: () => showRegisterCoursDialog(
                 context,
-                classe: _classe,
-                coursExistants: [_ressource(TypeRessource.cours)],
+                cible: _cible,
                 cours: existant,
                 typeInitial: type,
               ),
@@ -173,9 +170,7 @@ void main() {
     // Changer de nature au milieu de la saisie doit emporter les champs que
     // la nouvelle n'admet plus : un champ caché qui garde sa valeur
     // enregistrerait dans le dos de celui qui saisit.
-    testWidgets('passer du cours au devoir retire le document', (
-      tester,
-    ) async {
+    testWidgets('passer du cours au devoir retire le document', (tester) async {
       await _ouvrirFormulaire(tester, type: TypeRessource.cours);
       expect(find.text('Joindre'), findsOneWidget);
       await tester.tap(find.text('Devoirs'));
@@ -239,9 +234,7 @@ void main() {
       expect(find.text('Question 1'), findsNothing);
     });
 
-    testWidgets('« Rédiger » ouvre une première question vide', (
-      tester,
-    ) async {
+    testWidgets('« Rédiger » ouvre une première question vide', (tester) async {
       await _ouvrirQcm(tester, questions: const []);
       await tester.tap(find.text('Rédiger le QCM'));
       await tester.pumpAndSettle();
@@ -254,10 +247,7 @@ void main() {
       await _ouvrirQcm(tester, questions: const []);
       await tester.tap(find.text('Importer un document'));
       await tester.pumpAndSettle();
-      expect(
-        find.text('Proposer un QCM depuis un document'),
-        findsOneWidget,
-      );
+      expect(find.text('Proposer un QCM depuis un document'), findsOneWidget);
       // Sans document choisi, on ne peut rien demander.
       final bouton = tester.widget<FilledButton>(
         find.widgetWithText(FilledButton, 'Proposer'),

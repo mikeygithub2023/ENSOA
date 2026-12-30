@@ -54,11 +54,13 @@ Widget _sous(
 }) {
   return ProviderScope(
     overrides: [
-      coursByClasseProvider(classeId).overrideWith((ref) async => ressources),
+      mesRessourcesProvider.overrideWith((ref) async => ressources),
       mesCompositionsProvider.overrideWith((ref) async => compositions),
       classesListProvider.overrideWith((ref) async => _classes),
     ],
-    child: MaterialApp(home: Scaffold(body: MesDevoirsVue(classeId: classeId))),
+    child: MaterialApp(
+      home: Scaffold(body: MesDevoirsVue(classeId: classeId)),
+    ),
   );
 }
 
@@ -105,18 +107,14 @@ void main() {
     expect(find.text('Lecture de carte'), findsNothing);
   });
 
-  testWidgets("l'écran vide NOMME la phase de l'élève", (tester) async {
+  testWidgets("l'écran vide parle de la promotion, plus de la phase", (
+    tester,
+  ) async {
     await tester.pumpWidget(_sous(const [], const []));
     await tester.pumpAndSettle();
 
-    // C'est tout l'objet du message : l'élève — et celui qui l'aide — lit
-    // à quelle phase il est rattaché, et comprend qu'un devoir déposé sur
-    // une autre ne lui parviendra pas.
-    expect(
-      find.textContaining('FCB 2026'),
-      findsOneWidget,
-      reason: "l'écran vide doit nommer la phase, sinon on croit à une panne",
-    );
-    expect(find.textContaining('POUR VOTRE PHASE'), findsOneWidget);
+    // Depuis le 30/12/2026, un devoir va à toute la promotion.
+    expect(find.textContaining('votre promotion'), findsOneWidget);
+    expect(find.textContaining('PHASE'), findsNothing);
   });
 }

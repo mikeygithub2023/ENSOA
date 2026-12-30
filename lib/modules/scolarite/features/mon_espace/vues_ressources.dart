@@ -26,9 +26,7 @@ import 'package:sig_ensoa/core/lecteur/lecteur_document.dart';
 import 'package:sig_ensoa/core/theme.dart' hide AlertLevel, AlertLevelColor;
 import '../../models/cours.dart';
 import '../../shared/widgets/common.dart';
-import '../../models/classe.dart';
 import '../cours/providers/cours_providers.dart';
-import '../matieres/providers/matieres_providers.dart';
 import 'adresses.dart';
 import 'data/espace_eleve_repository.dart';
 import 'providers/espace_eleve_providers.dart';
@@ -60,7 +58,9 @@ class MesRessourcesVue extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final ressources = ref.watch(coursByClasseProvider(classeId));
+    // La base sert ce qui est destiné à l'élève : les cours de son public
+    // (ESOA/S, ou celui de son stage), les exercices de sa promotion.
+    final ressources = ref.watch(mesRessourcesProvider);
 
     return ressources.when(
       loading: () => const Center(child: CircularProgressIndicator()),
@@ -75,11 +75,11 @@ class MesRessourcesVue extends ConsumerWidget {
           return EmptyState(
             message: switch (type) {
               TypeRessource.cours =>
-                "Aucun cours n'est encore déposé pour votre phase. Ils "
+                "Aucun cours ne vous est encore destiné. Ils "
                     "paraîtront ici dès que vos instructeurs les publieront.",
               TypeRessource.exercice =>
                 "Aucun exercice d'application n'est encore proposé. Ils "
-                    "suivent les leçons de votre phase.",
+                    "suivent les leçons de votre promotion.",
               TypeRessource.devoir => 'Rien à afficher.',
             },
             icon: type == TypeRessource.cours
@@ -104,7 +104,7 @@ class MesRessourcesVue extends ConsumerWidget {
           children: [
             TitreSection(
               titre: switch (type) {
-                TypeRessource.cours => 'Les leçons de ma phase',
+                TypeRessource.cours => 'Mes leçons',
                 TypeRessource.exercice => "Mes exercices d'application",
                 TypeRessource.devoir => '',
               },
@@ -358,7 +358,7 @@ class MesDevoirsVue extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final ressources = ref.watch(coursByClasseProvider(classeId));
+    final ressources = ref.watch(mesRessourcesProvider);
     final compositions = ref.watch(mesCompositionsProvider);
 
     if (ressources.isLoading || compositions.isLoading) {
@@ -379,24 +379,13 @@ class MesDevoirsVue extends ConsumerWidget {
     final parDevoir = {for (final c in mesCompositions) c.devoirId: c};
 
     if (devoirs.isEmpty) {
-      // L'écran NOMME la phase. Un devoir déposé sur une autre phase que
-      // la sienne n'est pas destiné à cet élève et ne lui paraîtra jamais :
-      // en disant à quelle phase il est rattaché, l'écran laisse voir
-      // d'un coup d'oeil que le devoir a été déposé ailleurs, au lieu de
-      // laisser croire à une panne.
-      final classes = ref.watch(classesListProvider).value ?? const <Classe>[];
-      final phase = classes
-          .where((c) => c.id == classeId)
-          .map((c) => c.nom)
-          .firstOrNull;
-      return EmptyState(
-        message: phase == null
-            ? "Aucun devoir ne vous est demandé pour l'instant. Vous le "
-                  "verrez ici dès qu'un instructeur en dépose un."
-            : "Aucun devoir n'est demandé à $phase pour l'instant. Vous le "
-                  "verrez ici dès qu'un instructeur en dépose un POUR VOTRE "
-                  "PHASE : un devoir déposé sur une autre ne vous est pas "
-                  "destiné.",
+      // Depuis le 30/12/2026, un devoir va à toute la promotion, quelle que
+      // soit sa phase : il n'y a plus de « déposé sur une autre phase » à
+      // expliquer.
+      return const EmptyState(
+        message:
+            "Aucun devoir n'est demandé à votre promotion pour l'instant. "
+            "Vous le verrez ici dès qu'un instructeur en dépose un.",
         icon: Icons.assignment_outlined,
       );
     }

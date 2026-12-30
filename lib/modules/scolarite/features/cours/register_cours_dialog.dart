@@ -7,7 +7,6 @@ import 'package:intl/intl.dart';
 
 import 'package:sig_ensoa/core/erreurs.dart';
 import 'package:sig_ensoa/core/theme.dart' hide AlertLevel, AlertLevelColor;
-import '../../models/classe.dart';
 import '../../models/cours.dart';
 import '../../models/matiere.dart';
 import '../matieres/providers/matieres_providers.dart';
@@ -31,8 +30,7 @@ final _heureFmt = DateFormat("HH'h'mm");
 ///    Il garde l'échéance et le temps imparti, qui sont sa matière propre.
 Future<void> showRegisterCoursDialog(
   BuildContext context, {
-  required Classe classe,
-  required List<Cours> coursExistants,
+  required CibleRessource cible,
   Cours? cours,
   TypeRessource typeInitial = TypeRessource.cours,
   bool typeFixe = false,
@@ -43,8 +41,7 @@ Future<void> showRegisterCoursDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       insetPadding: const EdgeInsets.all(24),
       child: _RegisterCoursDialog(
-        classe: classe,
-        coursExistants: coursExistants,
+        cible: cible,
         cours: cours,
         typeInitial: typeInitial,
         typeFixe: typeFixe,
@@ -55,15 +52,14 @@ Future<void> showRegisterCoursDialog(
 
 class _RegisterCoursDialog extends ConsumerStatefulWidget {
   const _RegisterCoursDialog({
-    required this.classe,
-    required this.coursExistants,
+    required this.cible,
     required this.typeInitial,
     this.typeFixe = false,
     this.cours,
   });
 
-  final Classe classe;
-  final List<Cours> coursExistants;
+  /// Le public d'un cours, ou la promotion d'un exercice ou d'un devoir.
+  final CibleRessource cible;
   final TypeRessource typeInitial;
 
   /// Ouverte depuis l'onglet d'un seul type — Cours, Exercices ou Devoirs —,
@@ -254,8 +250,9 @@ class _RegisterCoursDialogState extends ConsumerState<_RegisterCoursDialog> {
     // que personne puisse la voir ni la retirer.
     final estDevoir = _type == TypeRessource.devoir;
     final draft = CoursDraft(
-      divisionId: widget.classe.divisionId,
-      classeId: widget.classe.id,
+      divisionId: widget.cible.divisionId,
+      publicCours: widget.cible.publicCours,
+      promotionId: widget.cible.promotionId,
       type: _type,
       titre: titre,
       matiereId: _matiereId,
@@ -277,7 +274,7 @@ class _RegisterCoursDialogState extends ConsumerState<_RegisterCoursDialog> {
       } else {
         await repository.updateCours(cours.id, draft);
       }
-      ref.invalidate(coursByClasseProvider(widget.classe.id));
+      ref.invalidate(ressourcesDeLaCibleProvider(widget.cible.cle));
       if (!mounted) return;
       Navigator.of(context).pop();
       messenger.showSnackBar(
@@ -309,7 +306,8 @@ class _RegisterCoursDialogState extends ConsumerState<_RegisterCoursDialog> {
         : 760.0;
     final matieres =
         ref.watch(matieresCatalogueProvider).value ?? const <Matiere>[];
-    final coursDisponibles = widget.coursExistants
+    // Un exercice applique un cours ESOA/S, le public de sa promotion.
+    final coursDisponibles = (ref.watch(coursEsoaSProvider).value ?? const [])
         .where((c) => c.type == TypeRessource.cours && c.id != widget.cours?.id)
         .toList();
 
@@ -337,7 +335,7 @@ class _RegisterCoursDialogState extends ConsumerState<_RegisterCoursDialog> {
                         ),
                       ),
                       Text(
-                        '${widget.classe.nom} (${widget.classe.type.label})',
+                        widget.cible.libelle,
                         style: const TextStyle(
                           color: AppColors.inkMuted,
                           fontSize: 13,

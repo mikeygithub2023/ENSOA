@@ -56,6 +56,79 @@ extension TypeRessourceValue on TypeRessource {
   };
 }
 
+/// À qui va un cours (demande de l'école, 30/12/2026). Un exercice et un
+/// devoir, eux, vont à une promotion de la Formation Initiale ou des
+/// Spécialistes : la phase ne compte plus.
+enum PublicCours { esoaS, modulesArmes, ca1, ca2, ba1, ba2 }
+
+const _publicCoursDbValues = {
+  PublicCours.esoaS: 'esoa_s',
+  PublicCours.modulesArmes: 'modules_armes',
+  PublicCours.ca1: 'ca1',
+  PublicCours.ca2: 'ca2',
+  PublicCours.ba1: 'ba1',
+  PublicCours.ba2: 'ba2',
+};
+
+PublicCours? publicCoursFromString(String? value) {
+  for (final e in _publicCoursDbValues.entries) {
+    if (e.value == value) return e.key;
+  }
+  return null;
+}
+
+/// Le public d'un stage de la Formation Continue, d'après son nom : « CA1 »,
+/// « Stage CA 1 », « ba-2 2026 »… Tout autre stage relève des modules armes.
+///
+/// ⚠ Pendant de `scolarite.public_du_stage` (migration du 30/12/2026) : la
+/// base décide de ce que voit le stagiaire, l'écran ne fait que l'annoncer.
+/// Changer l'un, c'est changer l'autre.
+PublicCours publicDuStage(String nom) {
+  final m = RegExp(
+    r'(?:^|[^A-Za-z0-9À-ÿ])(CA|BA)[\s-]*([12])(?:$|[^A-Za-z0-9À-ÿ])',
+    caseSensitive: false,
+  ).firstMatch(nom);
+  if (m == null) return PublicCours.modulesArmes;
+  return publicCoursFromString('${m.group(1)!.toLowerCase()}${m.group(2)}') ??
+      PublicCours.modulesArmes;
+}
+
+extension PublicCoursValue on PublicCours {
+  String get value => _publicCoursDbValues[this]!;
+
+  /// L'intitulé de l'onglet.
+  String get label => switch (this) {
+    PublicCours.esoaS => 'ESOA/S',
+    PublicCours.modulesArmes => 'Modules armes',
+    PublicCours.ca1 => 'CA1',
+    PublicCours.ca2 => 'CA2',
+    PublicCours.ba1 => 'BA1',
+    PublicCours.ba2 => 'BA2',
+  };
+
+  /// Qui voit les cours de cet onglet, en une ligne.
+  String get description => switch (this) {
+    PublicCours.esoaS =>
+      'Tous les élèves de la Formation Initiale et de la Formation des '
+          'Spécialistes dont l\'accès est actif.',
+    PublicCours.modulesArmes =>
+      'Les stagiaires de la Formation Continue dont le stage n\'est ni CA1, '
+          'ni CA2, ni BA1, ni BA2.',
+    _ => 'Les stagiaires de la Formation Continue du stage $label.',
+  };
+
+  /// Les divisions dont l'encadrement dépose dans cet onglet.
+  Set<String> get codesDivisions => this == PublicCours.esoaS
+      ? const {'formation_initiale', 'formation_specialistes'}
+      : const {'formation_continue'};
+}
+
+/// Les divisions dont les promotions reçoivent exercices et devoirs.
+const codesDivisionsExercicesEtDevoirs = {
+  'formation_initiale',
+  'formation_specialistes',
+};
+
 /// Un document pédagogique d'une classe/stage : un cours, un exercice
 /// d'application ou un devoir.
 ///
@@ -67,7 +140,9 @@ class Cours {
   const Cours({
     required this.id,
     required this.divisionId,
-    required this.classeId,
+    this.classeId,
+    this.publicCours,
+    this.promotionId,
     required this.type,
     required this.titre,
     required this.createdAt,
@@ -85,7 +160,16 @@ class Cours {
 
   final String id;
   final String divisionId;
-  final String classeId;
+
+  /// Le stage d'un exercice ou d'un devoir d'avant le 30/12/2026 ; nul pour
+  /// tout le reste.
+  final String? classeId;
+
+  /// Le public d'un cours ; nul pour un exercice ou un devoir.
+  final PublicCours? publicCours;
+
+  /// La promotion d'un exercice ou d'un devoir ; nulle pour un cours.
+  final String? promotionId;
   final TypeRessource type;
   final String titre;
   final DateTime createdAt;
@@ -160,7 +244,9 @@ class Cours {
     return Cours(
       id: json['id'] as String,
       divisionId: json['division_id'] as String,
-      classeId: json['classe_id'] as String,
+      classeId: json['classe_id'] as String?,
+      publicCours: publicCoursFromString(json['public'] as String?),
+      promotionId: json['promotion_id'] as String?,
       type: typeRessourceFromString(json['type'] as String? ?? 'cours'),
       titre: json['titre'] as String,
       createdAt: DateTime.parse(json['created_at'] as String),
