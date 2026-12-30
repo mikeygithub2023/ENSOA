@@ -304,8 +304,12 @@ class _RegisterCoursDialogState extends ConsumerState<_RegisterCoursDialog> {
     final height = screenSize.height - 48 < 760
         ? screenSize.height - 48
         : 760.0;
+    // Seules les matières et les modules interarmes du catalogue : un stage
+    // n'est pas une matière qu'on enseigne (demande de l'école, 30/12/2026).
     final matieres =
-        ref.watch(matieresCatalogueProvider).value ?? const <Matiere>[];
+        (ref.watch(matieresCatalogueProvider).value ?? const <Matiere>[])
+            .where((m) => m.categorie != CategorieMatiere.stage)
+            .toList();
     // Un exercice applique un cours ESOA/S, le public de sa promotion.
     final coursDisponibles = (ref.watch(coursEsoaSProvider).value ?? const [])
         .where((c) => c.type == TypeRessource.cours && c.id != widget.cours?.id)
@@ -398,7 +402,11 @@ class _RegisterCoursDialogState extends ConsumerState<_RegisterCoursDialog> {
                   ),
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
-                    initialValue: _matiereId,
+                    // Une ressource d'avant la règle peut pointer un stage : on ne
+                    // l'affiche pas plutôt que de faire tomber la liste.
+                    initialValue: matieres.any((m) => m.id == _matiereId)
+                        ? _matiereId
+                        : null,
                     isExpanded: true,
                     decoration: InputDecoration(
                       labelText: 'Matière (facultatif)',
