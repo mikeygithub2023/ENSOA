@@ -79,6 +79,9 @@ List<OngletEffectif> ongletsDuBureau(
       OngletEffectif.permissions,
       OngletEffectif.absences,
       OngletEffectif.locauxDisciplinaires,
+      // Les appréciations reviennent à la Scolarité (demande de l'école,
+      // 30/12/2026) : elles ont quitté la rubrique Instruction.
+      if (bureau == Bureau.scolarite) OngletEffectif.appreciations,
       // Ces deux rubriques ne sont pas des faits du jour mais l'état d'un
       // dossier : elles ferment la barre, après ce qui se relève au
       // quotidien.

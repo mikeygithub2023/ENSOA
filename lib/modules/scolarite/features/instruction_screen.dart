@@ -35,14 +35,6 @@ List<(String, Widget Function())> ongletsInstruction(Profil profil) {
       ('Exercices', () => const CoursScreen(seulement: TypeRessource.exercice)),
       ('Devoirs', () => const CoursScreen(seulement: TypeRessource.devoir)),
     ],
-    if (profil.peut(Permission.consulterApprenants))
-      (
-        'Appréciations',
-        () => const ApprenantsListScreen(
-          bureau: Bureau.instruction,
-          appreciationsSeulement: true,
-        ),
-      ),
     if (profil.peut(Permission.gererMatieres))
       ('Matières', () => const MatieresScreen(avecPromotionsEtPhases: false)),
   ];

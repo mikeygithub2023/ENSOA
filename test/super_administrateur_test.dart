@@ -101,7 +101,6 @@ void main() {
       'Cours',
       'Exercices',
       'Devoirs',
-      'Appréciations',
       'Matières',
     ]);
     expect(chemins, contains('/administration'));

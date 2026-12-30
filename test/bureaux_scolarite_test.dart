@@ -96,6 +96,7 @@ void main() {
         OngletEffectif.permissions,
         OngletEffectif.absences,
         OngletEffectif.locauxDisciplinaires,
+        OngletEffectif.appreciations,
       ]);
       expect(onglets, isNot(contains(OngletEffectif.resultats)));
       expect(onglets, isNot(contains(OngletEffectif.controles)));
@@ -124,21 +125,19 @@ void main() {
       }
     });
 
-    // Les appréciations sont à l'instruction seule depuis le 29/12/2026 —
-    // elles étaient à la scolarité. Un cadre de l'école n'est pas apprécié
-    // par son commandant de promotion.
-    test("les appréciations sont à l'instruction seule", () {
+    // Les appréciations sont revenues à la Scolarité le 30/12/2026. Un
+    // cadre de l'école n'est pas apprécié par son commandant de promotion :
+    // les RH n'en ont pas.
+    test('les appréciations sont à la scolarité, pas aux RH', () {
       for (final avecClasse in [true, false]) {
         expect(
-          ongletsDuBureau(Bureau.instruction, avecClasse: avecClasse),
+          ongletsDuBureau(Bureau.scolarite, avecClasse: avecClasse),
           contains(OngletEffectif.appreciations),
         );
-        for (final autre in [Bureau.scolarite, Bureau.personnel]) {
-          expect(
-            ongletsDuBureau(autre, avecClasse: avecClasse),
-            isNot(contains(OngletEffectif.appreciations)),
-          );
-        }
+        expect(
+          ongletsDuBureau(Bureau.personnel, avecClasse: avecClasse),
+          isNot(contains(OngletEffectif.appreciations)),
+        );
       }
     });
 

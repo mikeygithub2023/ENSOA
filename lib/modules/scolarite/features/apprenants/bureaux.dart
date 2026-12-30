@@ -64,7 +64,7 @@ enum Bureau {
     Bureau.scolarite =>
       "La situation des élèves et des stagiaires retenus : prise d'armes, "
           "statistiques, consultations, permissions, absences, locaux "
-          "disciplinaires.",
+          "disciplinaires, appréciations.",
     Bureau.personnel =>
       "La situation du personnel de l'école : prise d'armes, consultations, "
           "permissions, absences, locaux disciplinaires, dossier de pension, "
