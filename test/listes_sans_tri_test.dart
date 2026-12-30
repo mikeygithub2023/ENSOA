@@ -88,6 +88,9 @@ const justifiees = <String, (int, String)>{
   // `matieres.sort()` compare en minuscules — le serveur ne le ferait pas
   // de la même façon selon sa collation.
   'lib/modules/scolarite/features/matieres/data/matieres_repository.dart|matieres': (1, 'triée en Dart, sans tenir compte de la casse'),
+  // Les coefficients des matières d'un contrôle : une table de
+  // correspondance (contrôle, matière) → coefficient, jamais affichée en liste.
+  'lib/modules/scolarite/features/matieres/data/matieres_repository.dart|controle_matieres': (1, 'table de correspondance des coefficients'),
 
   // --- Ne paraissent nulle part -----------------------------------------
   // Les armes et véhicules retirés : l'import doit connaître leurs numéros,

@@ -10,26 +10,28 @@ import '../../models/sous_module.dart';
 /// Un apprenant sans note à une évaluation y est « non classé » : cette
 /// évaluation est écartée du calcul, jamais comptée comme un zéro.
 
-/// Coefficient de chaque matière pour une classe/stage, lu en direct depuis
-/// l'écran Matières (contrairement au coefficient d'un module, figé sur le
-/// contrôle lui-même).
-Map<String, num> coefficientsMatieres(
-  List<MatiereModule> matiereModules,
-  String classeId,
-) {
+/// La clé d'un coefficient de matière : le contrôle ET la matière.
+///
+/// Depuis le 30/12/2026, une matière n'a plus un coefficient par phase mais
+/// un par contrôle — fixé à la saisie de ce contrôle. La table des
+/// coefficients est donc indexée par le couple.
+String cleCoefficient(String controleId, String? matiereId) =>
+    '$controleId/$matiereId';
+
+/// Coefficient de chaque matière dans chaque contrôle continu ou examen,
+/// indexé par [cleCoefficient].
+Map<String, num> coefficientsMatieres(List<ControleMatiere> lignes) {
   return {
-    for (final module in matiereModules)
-      if (module.classeId == classeId) module.matiereId: module.coefficient,
+    for (final ligne in lignes)
+      cleCoefficient(ligne.controleId, ligne.matiereId): ligne.coefficient,
   };
 }
 
-/// Note d'un module : la moyenne pondérée de ses sous-modules.
+/// Note du module Sport : la moyenne pondérée de ses séances.
 ///
-/// Un module ne porte plus de note directe. Chaque sous-module a son
-/// coefficient dans la phase, et le sport n'y fait pas exception : ses
-/// épreuves sont des sous-modules comme les autres, à ceci près que leur
-/// note vient d'une performance et d'un barème plutôt que de la main de
-/// l'instructeur.
+/// Les séances sont des sous-modules du module Sport, chacune avec le
+/// coefficient fixé à sa création ; leur note vient d'une performance et
+/// d'un barème plutôt que de la main de l'instructeur.
 ///
 /// Un sous-module sans note est écarté du calcul — jamais compté comme un
 /// zéro, conformément à la règle de l'école. `null` si aucun n'est noté.
@@ -60,8 +62,9 @@ num? _noteDuSousModule(List<Note> notes, String sousModuleId) {
 }
 
 /// Moyenne des notes par matière d'un contrôle continu/examen, pondérée par
-/// le coefficient de chaque matière (1 par défaut si la matière n'a pas de
-/// coefficient affecté pour cette classe).
+/// le coefficient que ce contrôle donne à chaque matière (1 par défaut).
+///
+/// [coefMatiereById] est indexé par [cleCoefficient].
 num? moyenneMatieres(
   List<Note> notes,
   String controleId,
@@ -73,7 +76,8 @@ num? moyenneMatieres(
   for (final note in notes) {
     if (note.controleId != controleId) continue;
     trouvee = true;
-    final coef = coefMatiereById[note.matiereId] ?? 1;
+    final coef =
+        coefMatiereById[cleCoefficient(controleId, note.matiereId)] ?? 1;
     totalCoef += coef;
     totalPoints += note.note * coef;
   }
@@ -89,12 +93,26 @@ num? noteAuControle(
   Map<String, num> coefMatiereById, {
   List<SousModule> sousModules = const [],
 }) {
-  // Le module Sport se calcule comme un module : ses séances sont ses
-  // sous-modules, toutes de coefficient 1.
-  return controle.type == ControleType.module ||
-          controle.type == ControleType.sport
-      ? moyenneSousModules(notes, controle.id, sousModules)
-      : moyenneMatieres(notes, controle.id, coefMatiereById);
+  return switch (controle.type) {
+    // Le Sport : ses séances sont ses sous-modules.
+    ControleType.sport => moyenneSousModules(notes, controle.id, sousModules),
+    // Un module interarmes ou un stage : une note directe sur son item.
+    ControleType.module ||
+    ControleType.stage => noteDirecte(notes, controle.id),
+    ControleType.continu ||
+    ControleType.examen => moyenneMatieres(notes, controle.id, coefMatiereById),
+  };
+}
+
+/// La note d'un module interarmes ou d'un stage : il n'en porte qu'une par
+/// apprenant. `null` s'il n'y est pas noté.
+num? noteDirecte(List<Note> notes, String controleId) {
+  for (final note in notes) {
+    if (note.controleId == controleId && note.sousModuleId == null) {
+      return note.note;
+    }
+  }
+  return null;
 }
 
 /// Moyenne pondérée d'un apprenant sur [controles], chaque évaluation pesant

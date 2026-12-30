@@ -225,7 +225,7 @@ class _BulletinConfigState extends ConsumerState<_BulletinConfig> {
           .read(controlesRepositoryProvider)
           .fetchByControleIds([for (final c in included) c.id]);
       final matieres = await ref.read(matieresCatalogueProvider.future);
-      final matiereModules = await ref.read(matiereModulesProvider.future);
+      final matiereModules = await ref.read(controleMatieresProvider.future);
       final sousModules = await ref
           .read(sousModulesRepositoryProvider)
           .fetchByClasse(classe.id);
@@ -253,7 +253,7 @@ class _BulletinConfigState extends ConsumerState<_BulletinConfig> {
             controles: included,
             notes: notes.where((n) => n.apprenantId == apprenant.id).toList(),
             matieres: matieres,
-            matiereModules: matiereModules,
+            controleMatieres: matiereModules,
             sousModules: sousModules,
             photo: photosById[apprenant.id],
           ),
@@ -495,7 +495,7 @@ class _BulletinPromotionConfigState
           .read(controlesRepositoryProvider)
           .fetchByControleIds([for (final c in included) c.id]);
       final matieres = await ref.read(matieresCatalogueProvider.future);
-      final matiereModules = await ref.read(matiereModulesProvider.future);
+      final matiereModules = await ref.read(controleMatieresProvider.future);
       final armoiries = (await rootBundle.load(
         'assets/images/armoiries_ci.png',
       )).buffer.asUint8List();
@@ -527,7 +527,7 @@ class _BulletinPromotionConfigState
               controles: included,
               notes: notes.where((n) => n.apprenantId == apprenant.id).toList(),
               matieres: matieres,
-              matiereModules: matiereModules,
+              controleMatieres: matiereModules,
               sousModules: sousModules,
               photo: photosById[apprenant.id],
             ),

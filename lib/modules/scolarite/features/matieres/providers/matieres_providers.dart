@@ -19,11 +19,23 @@ final matieresCatalogueProvider = FutureProvider.autoDispose<List<Matiere>>((
   return ref.watch(matieresRepositoryProvider).fetchCatalogue();
 });
 
-final matiereModulesProvider = FutureProvider.autoDispose<List<MatiereModule>>((
-  ref,
-) {
-  return ref.watch(matieresRepositoryProvider).fetchModules();
-});
+/// Les matières des contrôles continus et des examens, avec leur
+/// coefficient dans chacun.
+final controleMatieresProvider =
+    FutureProvider.autoDispose<List<ControleMatiere>>((ref) {
+      return ref.watch(matieresRepositoryProvider).fetchControleMatieres();
+    });
+
+/// Les items d'une famille du catalogue, par ordre alphabétique.
+final catalogueParCategorieProvider = Provider.autoDispose
+    .family<AsyncValue<List<Matiere>>, CategorieMatiere>((ref, categorie) {
+      return ref
+          .watch(matieresCatalogueProvider)
+          .whenData(
+            (matieres) =>
+                matieres.where((m) => m.categorie == categorie).toList(),
+          );
+    });
 
 final classesRepositoryProvider = Provider<ClassesRepository>(
   (ref) => ClassesRepository(),

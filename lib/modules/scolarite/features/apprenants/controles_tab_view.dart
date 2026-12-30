@@ -7,43 +7,11 @@ import 'package:sig_ensoa/core/theme.dart' hide AlertLevel, AlertLevelColor;
 import '../../models/classe.dart';
 import '../../models/controle.dart';
 import '../../models/division.dart';
-import '../../models/matiere.dart';
 import 'package:sig_ensoa/modules/scolarite/compat.dart';
 import '../../shared/widgets/common.dart';
-import '../matieres/providers/matieres_providers.dart';
 import 'providers/controles_providers.dart';
 import 'register_controle_dialog.dart';
 import 'sport_section.dart';
-
-/// Matières assignées à la classe qui n'ont pas encore de module — le
-/// coefficient du module est saisi à part (voir register_controle_dialog),
-/// il n'est plus repris de cette affectation. [excludeControleId] permet,
-/// en édition, de garder la matière déjà choisie par ce contrôle dans les
-/// options (sinon elle disparaîtrait, "prise" par lui-même).
-List<Matiere> computeAvailableModuleMatieres({
-  required String classeId,
-  required List<Controle> allControles,
-  required List<Matiere> matieres,
-  required List<MatiereModule> matiereModules,
-  String? excludeControleId,
-}) {
-  final matieresById = {for (final m in matieres) m.id: m};
-  final usedMatiereIds = allControles
-      .where((c) => c.type == ControleType.module && c.id != excludeControleId)
-      .map((c) => c.matiereId)
-      .whereType<String>()
-      .toSet();
-  final options = <Matiere>[];
-  for (final module in matiereModules) {
-    if (module.classeId != classeId) continue;
-    if (usedMatiereIds.contains(module.matiereId)) continue;
-    final matiere = matieresById[module.matiereId];
-    if (matiere == null) continue;
-    options.add(matiere);
-  }
-  options.sort((a, b) => a.nom.toLowerCase().compareTo(b.nom.toLowerCase()));
-  return options;
-}
 
 class ControlesTabView extends ConsumerWidget {
   const ControlesTabView({
@@ -62,7 +30,7 @@ class ControlesTabView extends ConsumerWidget {
       return const Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SectionHeader(title: 'Modules / Contrôle continu / Examen'),
+          SectionHeader(title: 'Évaluations'),
           SizedBox(height: 12),
           Expanded(
             child: EmptyState(
@@ -76,22 +44,25 @@ class ControlesTabView extends ConsumerWidget {
     }
 
     final controlesAsync = ref.watch(controlesByClasseProvider(classe.id));
-    // "Modules" ne concerne que les classes (élèves) — pas les stages.
+    // Les modules interarmes et les stages ne concernent que les phases
+    // (élèves) ; un stage de la Formation Continue se note au contrôle
+    // continu et à l'examen final.
     final types = [
-      if (classe.type == ClasseType.phase) ControleType.module,
+      if (classe.type == ClasseType.phase) ...[
+        ControleType.module,
+        ControleType.stage,
+      ],
       ControleType.continu,
       ControleType.examen,
     ];
-    final matieres = ref.watch(matieresCatalogueProvider).value ?? const [];
-    final matiereModules = ref.watch(matiereModulesProvider).value ?? const [];
 
     return SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Le Sport n'est pas un module qu'on choisit parmi les matières :
-          // il existe d'office dans chaque phase (migration 056), et son
-          // contenu n'est pas des sous-modules mais des séances.
+          // Les activités sportives : le module Sport existe d'office dans
+          // chaque phase (migration 056), et ses notes viennent des séances
+          // et du barème de chaque activité.
           if (classe.type == ClasseType.phase)
             controlesAsync.when(
               data: (controles) {
@@ -114,26 +85,6 @@ class ControlesTabView extends ConsumerWidget {
                 classe: classe,
                 type: type,
                 controles: controles.where((c) => c.type == type).toList(),
-                moduleMatieres: type == ControleType.module
-                    ? computeAvailableModuleMatieres(
-                        classeId: classe.id,
-                        allControles: controles,
-                        matieres: matieres,
-                        matiereModules: matiereModules,
-                      )
-                    : const [],
-                aDesMatieresAffectees: matiereModules.any(
-                  (m) => m.classeId == classe.id,
-                ),
-                computeEditModuleMatieres: type == ControleType.module
-                    ? (excludeControleId) => computeAvailableModuleMatieres(
-                        classeId: classe.id,
-                        allControles: controles,
-                        matieres: matieres,
-                        matiereModules: matiereModules,
-                        excludeControleId: excludeControleId,
-                      )
-                    : null,
               ),
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (error, _) => EmptyState(
@@ -155,23 +106,12 @@ class _ControleSection extends ConsumerWidget {
     required this.classe,
     required this.type,
     required this.controles,
-    required this.moduleMatieres,
-    required this.aDesMatieresAffectees,
-    required this.computeEditModuleMatieres,
   });
 
   final Division division;
   final Classe classe;
   final ControleType type;
   final List<Controle> controles;
-  final List<Matiere> moduleMatieres;
-
-  /// La phase a-t-elle au moins une matière affectée — à distinguer de
-  /// « toutes ont déjà un module », qui appelle une autre correction.
-  final bool aDesMatieresAffectees;
-
-  final List<Matiere> Function(String excludeControleId)?
-  computeEditModuleMatieres;
 
   Future<void> _confirmDelete(
     BuildContext context,
@@ -183,7 +123,7 @@ class _ControleSection extends ConsumerWidget {
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
-        title: const Text('Supprimer le contrôle'),
+        title: const Text('Supprimer l\'évaluation'),
         content: Text(
           'Voulez-vous vraiment supprimer « ${controle.libelle} » ? Les notes associées seront également supprimées.',
         ),
@@ -205,7 +145,7 @@ class _ControleSection extends ConsumerWidget {
       ref.invalidate(controlesByClasseProvider(controle.classeId));
       messenger.showSnackBar(
         const SnackBar(
-          content: Text('Contrôle supprimé.'),
+          content: Text('Évaluation supprimée.'),
           backgroundColor: AppColors.success,
         ),
       );
@@ -223,8 +163,7 @@ class _ControleSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final role = ref.watch(currentProfileProvider).value?.role;
 
-    // Créer un module, un contrôle continu ou un examen revient à ceux qui
-    // tiennent le programme. Le Commandant de Brigade en est exclu : il ne
+    // Créer une évaluation revient à ceux qui tiennent le programme. Le Commandant de Brigade en est exclu : il ne
     // gère que le sport, qui a sa propre section juste au-dessus.
     final peutCreer = role != AppRole.commandantBrigade;
 
@@ -241,7 +180,7 @@ class _ControleSection extends ConsumerWidget {
             Expanded(
               child: SectionHeader(title: type.sectionLabel(classe.type)),
             ),
-            // Le bouton reste actif même sans matière disponible : la
+            // Le bouton reste actif même sans item au catalogue : la
             // fenêtre explique alors ce qui manque. Désactivé, il laissait
             // l'utilisateur devant un bouton gris sans lui dire pourquoi.
             if (peutCreer)
@@ -251,8 +190,6 @@ class _ControleSection extends ConsumerWidget {
                   division: division,
                   classe: classe,
                   type: type,
-                  moduleMatieres: moduleMatieres,
-                  aDesMatieresAffectees: aDesMatieresAffectees,
                 ),
                 icon: const Icon(Icons.add, size: 18),
                 label: Text('Enregistrer un ${type.noun(classe.type)}'),
@@ -280,9 +217,6 @@ class _ControleSection extends ConsumerWidget {
                     division: division,
                     classe: classe,
                     existing: controle,
-                    moduleMatieres:
-                        computeEditModuleMatieres?.call(controle.id) ??
-                        const [],
                   ),
                   onDelete: () => _confirmDelete(context, ref, controle),
                 ),

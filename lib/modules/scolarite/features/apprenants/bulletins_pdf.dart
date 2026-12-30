@@ -21,10 +21,9 @@ import 'pdf_header.dart';
 /// l'apprenant ; [notes] doit contenir toutes les notes de l'apprenant pour
 /// ces contrôles (tous types confondus, y compris les notes par matière d'un
 /// contrôle continu/examen) ; [matieres] sert à afficher le nom des matières
-/// détaillées sous chaque contrôle continu/examen ; [matiereModules] fournit
-/// le coefficient actuel de chaque matière pour cette phase ou ce stage (lu en
-/// direct depuis l'écran Matières, pas figé — contrairement au coefficient
-/// d'un module, snapshotté sur le contrôle lui-même) ; [photo] est le
+/// détaillées sous chaque contrôle continu/examen ; [controleMatieres]
+/// fournit le coefficient de chaque matière dans chaque contrôle, fixé à sa
+/// saisie ; [photo] est le
 /// fichier photo de l'apprenant déjà téléchargé par l'appelant (`null` s'il
 /// n'en a pas ou si le téléchargement a échoué — un cadre vide est alors
 /// affiché à la place).
@@ -36,7 +35,7 @@ class BulletinPrintData {
     required this.controles,
     required this.notes,
     required this.matieres,
-    required this.matiereModules,
+    required this.controleMatieres,
     this.sousModules = const [],
     this.promotion,
     this.phases = const [],
@@ -49,10 +48,10 @@ class BulletinPrintData {
   final List<Controle> controles;
   final List<Note> notes;
   final List<Matiere> matieres;
-  final List<MatiereModule> matiereModules;
+  final List<ControleMatiere> controleMatieres;
 
-  /// Les sous-modules des modules de la phase : la note d'un module est
-  /// leur moyenne pondérée, elle ne se lit nulle part ailleurs.
+  /// Les séances du module Sport de la phase : sa note est leur moyenne
+  /// pondérée, elle ne se lit nulle part ailleurs.
   final List<SousModule> sousModules;
 
   /// Renseignée quand le bulletin porte sur une promotion entière plutôt
@@ -110,9 +109,12 @@ List<_Ligne> _lignesPourType(
       _Ligne(
         libelle: _libelleLigne(item, controle),
         coefficient: controle.coefficient,
-        note: type == ControleType.module || type == ControleType.sport
-            ? moyenneSousModules(item.notes, controle.id, item.sousModules)
-            : _moyenneMatieres(item.notes, controle.id, coefMatiereById),
+        note: noteAuControle(
+          controle,
+          item.notes,
+          coefMatiereById,
+          sousModules: item.sousModules,
+        ),
       ),
   ];
 }
@@ -125,8 +127,7 @@ String _libelleLigne(BulletinPrintData item, Controle controle) =>
     controle.libelle;
 
 /// Moyenne des notes par matière d'un contrôle, pondérée par le coefficient
-/// de chaque matière (1 par défaut si la matière n'a pas de coefficient
-/// affecté pour cette classe).
+/// que ce contrôle donne à chaque matière (1 par défaut).
 num? _moyenneMatieres(
   List<Note> notes,
   String controleId,
@@ -184,15 +185,12 @@ pw.Document buildBulletinsPdf(
           ),
     ].where((b) => b.controles.isNotEmpty).toList();
 
-    // Chaque bloc porte le coefficient de matière de SA phase : deux phases
-    // peuvent pondérer la même matière différemment.
+    // Le coefficient d'une matière est celui que lui donne chaque contrôle,
+    // fixé à sa saisie.
+    final coefMatiereById = coefficientsMatieres(item.controleMatieres);
     final blocsCalcules = [
       for (final bloc in blocs)
         () {
-          final coefMatiereById = {
-            for (final mm in item.matiereModules)
-              if (mm.classeId == bloc.classe.id) mm.matiereId: mm.coefficient,
-          };
           final sections = _sectionsPour(
             item,
             bloc.classe,
@@ -310,8 +308,7 @@ pw.Document buildBulletinsPdf(
             if (surPromotion) _bandeauPhase(bloc.classe, bloc.moyenne),
             for (final section in bloc.sections)
               if (section.lignes.isNotEmpty) ...[
-                section.type == ControleType.module ||
-                        section.type == ControleType.sport
+                section.type.surUnItem || section.type == ControleType.sport
                     ? _sectionTable(section.titre, section.lignes)
                     : _sectionAvecDetailMatieres(
                         section.titre,
@@ -425,7 +422,8 @@ List<_MatiereDetail> _detailsMatieres(
         _MatiereDetail(
           nom: matiereNomById[note.matiereId] ?? note.matiereId!,
           note: note.note,
-          coefficient: coefMatiereById[note.matiereId] ?? 1,
+          coefficient:
+              coefMatiereById[cleCoefficient(controleId, note.matiereId)] ?? 1,
         ),
   ];
   details.sort((a, b) => a.nom.toLowerCase().compareTo(b.nom.toLowerCase()));
@@ -647,8 +645,11 @@ _sectionsPour(
   );
 
   return [
-    if (classe.type == ClasseType.phase) section(ControleType.module),
-    if (classe.type == ClasseType.phase) section(ControleType.sport),
+    if (classe.type == ClasseType.phase) ...[
+      section(ControleType.sport),
+      section(ControleType.module),
+      section(ControleType.stage),
+    ],
     section(ControleType.continu),
     section(ControleType.examen),
   ];

@@ -192,10 +192,12 @@ class _EntityTabsViewState extends State<EntityTabsView>
     avecPersonnel: widget.bureau == Bureau.personnel,
   );
 
-  /// Les modules ne concernent que les classes (élèves) ; les stages n'ont
-  /// que le contrôle continu et l'examen final.
+  /// Une phase se note aux cinq natures d'évaluation — activités
+  /// sportives, modules interarmes, stages, contrôle continu, examen — : un
+  /// seul mot les couvre. Un stage de la Formation Continue n'a que le
+  /// contrôle continu et l'examen final.
   String get _controlesTabLabel => switch (widget.classe?.type) {
-    ClasseType.phase => 'Modules / Contrôle continu / Examen',
+    ClasseType.phase => 'Évaluations',
     ClasseType.stage => 'Contrôle continu / Examen final',
     null => 'Contrôle continu / Examen',
   };

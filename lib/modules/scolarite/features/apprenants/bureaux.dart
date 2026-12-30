@@ -59,8 +59,9 @@ enum Bureau {
   /// Ce que l'écran annonce sous son titre : de quoi ce bureau répond.
   String get propos => switch (this) {
     Bureau.instruction =>
-      "Les modules, le contrôle continu, les examens et les résultats de "
-          "l'effectif retenu.",
+      "Les activités sportives, les modules interarmes, les stages, le "
+          "contrôle continu, les examens et les résultats de l'effectif "
+          "retenu.",
     Bureau.scolarite =>
       "La situation des élèves et des stagiaires retenus : prise d'armes, "
           "statistiques, consultations, permissions, absences, locaux "

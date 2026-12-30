@@ -45,7 +45,7 @@ class StatistiquesApprenantSection extends ConsumerWidget {
     final controlesAsync = ref.watch(controlesByClasseProvider(classe.id));
     final notesClasseAsync = ref.watch(notesByClasseProvider(classe.id));
     final camaradesAsync = ref.watch(apprenantsByClasseProvider(classe.id));
-    final matiereModulesAsync = ref.watch(matiereModulesProvider);
+    final matiereModulesAsync = ref.watch(controleMatieresProvider);
     final sousModulesAsync = ref.watch(sousModulesByClasseProvider(classe.id));
     final absencesAsync = ref.watch(absencesByApprenantProvider(apprenant.id));
     final permissionsAsync = ref.watch(
@@ -86,7 +86,6 @@ class StatistiquesApprenantSection extends ConsumerWidget {
     final camarades = camaradesAsync.value ?? const <Apprenant>[];
     final coefMatiereById = coefficientsMatieres(
       matiereModulesAsync.value ?? const [],
-      classe.id,
     );
     final sousModules = sousModulesAsync.value ?? const <SousModule>[];
     final consultations = consultationsAsync.value ?? const [];

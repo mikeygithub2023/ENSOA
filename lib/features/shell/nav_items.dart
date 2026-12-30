@@ -167,7 +167,7 @@ const elementsNav = <ElementNav>[
   ),
   ElementNav(
     chemin: '/scolarite/matieres',
-    libelle: 'Matières',
+    libelle: 'Catalogue',
     icone: Icons.menu_book_rounded,
     section: SectionNav.instruction,
     permissions: {Permission.gererMatieres},

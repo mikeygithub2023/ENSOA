@@ -148,20 +148,21 @@ class SportRepository {
     return seances;
   }
 
-  /// Crée la séance et le sous-module qui la porte. Le coefficient vaut 1 :
-  /// toutes les séances pèsent le même poids dans la note du module Sport.
+  /// Crée la séance et le sous-module qui la porte, avec le coefficient
+  /// fixé à sa création : son poids dans la note du module Sport.
   Future<void> createSeance({
     required String moduleSportId,
     required String activiteId,
     required String nom,
     required DateTime dateSeance,
+    num coefficient = 1,
   }) async {
     final insere = await scolarite
         .from('sous_modules')
         .insert({
           'module_id': moduleSportId,
           'nom': nom,
-          'coefficient': 1,
+          'coefficient': coefficient,
           'nature': 'sport',
         })
         .select('id')
@@ -186,10 +187,11 @@ class SportRepository {
     required String activiteId,
     required String nom,
     required DateTime dateSeance,
+    num? coefficient,
   }) async {
     await scolarite
         .from('sous_modules')
-        .update({'nom': nom})
+        .update({'nom': nom, 'coefficient': ?coefficient})
         .eq('id', sousModuleId);
     await scolarite
         .from('seances_sportives')

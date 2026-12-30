@@ -494,8 +494,9 @@ class _ApprenantsListScreenState extends ConsumerState<ApprenantsListScreen> {
               ? 'Les appréciations hebdomadaires portées par les cadres sur '
                     'la promotion ou le stage retenu.'
               : widget.notesSeulement
-              ? 'Le contrôle continu, les examens et les résultats de la '
-                    'promotion ou du stage retenu.'
+              ? 'Activités sportives, modules interarmes, stages, contrôle '
+                    'continu, examens et résultats de la promotion ou du '
+                    'stage retenu.'
               : widget.bureau.propos,
           style: const TextStyle(color: AppColors.inkMuted, fontSize: 13),
         ),

@@ -2,9 +2,14 @@ import 'package:sig_ensoa/core/supabase_client.dart';
 import '../../../models/controle.dart';
 import '../../../models/note.dart';
 
+/// Une matière d'un contrôle continu ou d'un examen, avec le coefficient
+/// fixé à la saisie.
+typedef MatiereCoefficient = ({String matiereId, num coefficient});
+
 /// Données saisies pour l'enregistrement d'un contrôle. [matiereId] n'est
-/// renseigné que pour un module (un module EST une matière) ; [libelle]
-/// reprend alors le nom de cette matière.
+/// renseigné que pour un module interarmes ou un stage (un seul item du
+/// catalogue) ; [libelle] reprend alors le nom de cet item. [matieres] ne
+/// sert qu'au contrôle continu et à l'examen.
 class ControleDraft {
   const ControleDraft({
     required this.divisionId,
@@ -13,6 +18,7 @@ class ControleDraft {
     required this.libelle,
     required this.coefficient,
     this.matiereId,
+    this.matieres = const [],
   });
 
   final String divisionId;
@@ -21,6 +27,7 @@ class ControleDraft {
   final String libelle;
   final num coefficient;
   final String? matiereId;
+  final List<MatiereCoefficient> matieres;
 
   Map<String, dynamic> toInsertJson() {
     return {
@@ -64,8 +71,63 @@ class ControlesRepository {
     return row == null ? null : Controle.fromJson(row);
   }
 
+  /// Crée le contrôle, puis ses matières. Si ces dernières sont refusées,
+  /// le contrôle est retiré : un contrôle continu sans matière n'aurait
+  /// rien à noter.
   Future<void> createControle(ControleDraft draft) async {
-    await scolarite.from('controles').insert(draft.toInsertJson());
+    final insere = await scolarite
+        .from('controles')
+        .insert(draft.toInsertJson())
+        .select('id')
+        .single();
+    if (draft.matieres.isEmpty) return;
+    try {
+      await scolarite.from('controle_matieres').insert([
+        for (final m in draft.matieres)
+          {
+            'controle_id': insere['id'],
+            'matiere_id': m.matiereId,
+            'coefficient': m.coefficient,
+          },
+      ]);
+    } catch (_) {
+      await scolarite.from('controles').delete().eq('id', insere['id']);
+      rethrow;
+    }
+  }
+
+  /// Remplace les matières d'un contrôle continu ou d'un examen. Celles
+  /// qu'on retire emportent leurs notes ; celles qu'on garde ne changent
+  /// que de coefficient.
+  Future<void> remplacerMatieres({
+    required String controleId,
+    required List<MatiereCoefficient> matieres,
+  }) async {
+    final gardees = matieres.map((m) => m.matiereId).toList();
+    var retrait = scolarite
+        .from('controle_matieres')
+        .delete()
+        .eq('controle_id', controleId);
+    if (gardees.isNotEmpty) {
+      retrait = retrait.not('matiere_id', 'in', '(${gardees.join(',')})');
+    }
+    await retrait;
+    if (gardees.isNotEmpty) {
+      await scolarite
+          .from('notes')
+          .delete()
+          .eq('controle_id', controleId)
+          .not('matiere_id', 'in', '(${gardees.join(',')})');
+    }
+    if (matieres.isEmpty) return;
+    await scolarite.from('controle_matieres').upsert([
+      for (final m in matieres)
+        {
+          'controle_id': controleId,
+          'matiere_id': m.matiereId,
+          'coefficient': m.coefficient,
+        },
+    ]);
   }
 
   Future<void> updateControle({
@@ -127,9 +189,10 @@ class ControlesRepository {
     return rows.map(Note.fromJson).toList();
   }
 
-  /// Une note se rattache soit à une matière (contrôle continu, examen),
-  /// soit à un sous-module (contrôle de type "module") — l'un ou l'autre,
-  /// jamais les deux : la base fait respecter la règle (migration 051).
+  /// Une note se rattache soit à une matière (contrôle continu, examen ; ou
+  /// l'item d'un module interarmes ou d'un stage), soit à un sous-module
+  /// (séance sportive) — l'un ou l'autre, jamais les deux : la base fait
+  /// respecter la règle (migration 051).
   Future<void> createNote({
     required String controleId,
     required String apprenantId,

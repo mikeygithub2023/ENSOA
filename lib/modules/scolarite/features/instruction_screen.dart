@@ -36,12 +36,12 @@ List<(String, Widget Function())> ongletsInstruction(Profil profil) {
       ('Devoirs', () => const CoursScreen(seulement: TypeRessource.devoir)),
     ],
     if (profil.peut(Permission.gererMatieres))
-      ('Matières', () => const MatieresScreen(avecPromotionsEtPhases: false)),
+      ('Catalogue', () => const MatieresScreen(avecPromotionsEtPhases: false)),
   ];
 }
 
 /// Le bureau Instruction : la notation, les cours, les exercices, les devoirs
-/// et les matières, sous une seule rubrique.
+/// et le catalogue, sous une seule rubrique.
 ///
 /// C'est le pendant de « Soutien technique » : réservé à qui administre la
 /// plateforme (voir `nav_items.dart`), qui passe d'un onglet à l'autre sans

@@ -1615,35 +1615,27 @@ class _NotesSummary extends StatelessWidget {
       notesByControle.putIfAbsent(note.controleId, () => []).add(note);
     }
 
-    // Le Sport est un module : sa note se forme comme celle des autres, à
-    // partir de ses séances. L'omettre ici le rendait invisible sur la
-    // fiche alors qu'il compte dans la moyenne.
-    final modules = classe.type == ClasseType.phase
-        ? controles
-              .where(
-                (c) =>
-                    (c.type == ControleType.module ||
-                        c.type == ControleType.sport) &&
-                    notesByControle.containsKey(c.id),
-              )
-              .toList()
-        : const <Controle>[];
-    final continus = controles
-        .where(
-          (c) =>
-              c.type == ControleType.continu &&
-              notesByControle.containsKey(c.id),
-        )
-        .toList();
-    final examens = controles
-        .where(
-          (c) =>
-              c.type == ControleType.examen &&
-              notesByControle.containsKey(c.id),
-        )
-        .toList();
+    // Les cinq natures d'évaluation, dans l'ordre de la saisie. Les
+    // activités sportives, les modules interarmes et les stages ne
+    // concernent que les phases. Le Sport compte dans la moyenne : l'omettre
+    // ici le rendrait invisible sur la fiche.
+    final types = [
+      if (classe.type == ClasseType.phase) ...[
+        ControleType.sport,
+        ControleType.module,
+        ControleType.stage,
+      ],
+      ControleType.continu,
+      ControleType.examen,
+    ];
+    final parType = {
+      for (final type in types)
+        type: controles
+            .where((c) => c.type == type && notesByControle.containsKey(c.id))
+            .toList(),
+    };
 
-    if (modules.isEmpty && continus.isEmpty && examens.isEmpty) {
+    if (parType.values.every((l) => l.isEmpty)) {
       return const EmptyState(
         message: 'Aucune note enregistrée.',
         icon: Icons.grading_outlined,
@@ -1653,57 +1645,38 @@ class _NotesSummary extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (modules.isNotEmpty) ...[
-          const SectionHeader(title: 'Modules'),
-          const SizedBox(height: 8),
-          for (final controle in modules) ...[
-            _ModuleNotesGroup(
-              module: controle,
-              notes: notesByControle[controle.id]!,
-              sousModules: sousModules
-                  .where((s) => s.moduleId == controle.id)
-                  .toList(),
-              performances: performances,
-            ),
-            const SizedBox(height: 12),
+        for (final type in types)
+          if (parType[type]!.isNotEmpty) ...[
+            SectionHeader(title: type.sectionLabel(classe.type)),
+            const SizedBox(height: 8),
+            for (final controle in parType[type]!) ...[
+              type == ControleType.sport
+                  ? _ModuleNotesGroup(
+                      module: controle,
+                      notes: notesByControle[controle.id]!,
+                      sousModules: sousModules
+                          .where((s) => s.moduleId == controle.id)
+                          .toList(),
+                      performances: performances,
+                    )
+                  : _ControleNotesGroup(
+                      controle: controle,
+                      notes: notesByControle[controle.id]!,
+                      matieresById: matieresById,
+                    ),
+              const SizedBox(height: 12),
+            ],
+            const SizedBox(height: 4),
           ],
-          const SizedBox(height: 4),
-        ],
-        if (continus.isNotEmpty) ...[
-          const SectionHeader(title: 'Contrôle continu'),
-          const SizedBox(height: 8),
-          for (final controle in continus) ...[
-            _ControleNotesGroup(
-              controle: controle,
-              notes: notesByControle[controle.id]!,
-              matieresById: matieresById,
-            ),
-            const SizedBox(height: 12),
-          ],
-          const SizedBox(height: 4),
-        ],
-        if (examens.isNotEmpty) ...[
-          const SectionHeader(title: 'Examen'),
-          const SizedBox(height: 8),
-          for (final controle in examens) ...[
-            _ControleNotesGroup(
-              controle: controle,
-              notes: notesByControle[controle.id]!,
-              matieresById: matieresById,
-            ),
-            const SizedBox(height: 12),
-          ],
-        ],
       ],
     );
   }
 }
 
-/// Notes d'un module, rangées par sous-module, précédées de la note du
-/// module — qui n'est pas saisie mais calculée : c'est la moyenne pondérée
-/// des sous-modules notés (voir `moyennes.dart`). Un sous-module non noté
-/// n'entre pas dans le calcul : l'apprenant n'y est pas classé, il n'y a
-/// pas zéro.
+/// Notes du module Sport, rangées par séance, précédées de sa note — qui
+/// n'est pas saisie mais calculée : c'est la moyenne pondérée des séances
+/// notées (voir `moyennes.dart`). Une séance non notée n'entre pas dans le
+/// calcul : l'apprenant n'y est pas classé, il n'y a pas zéro.
 class _ModuleNotesGroup extends StatelessWidget {
   const _ModuleNotesGroup({
     required this.module,
@@ -1774,8 +1747,9 @@ class _ModuleNotesGroup extends StatelessWidget {
   }
 }
 
-/// Notes d'un contrôle continu/examen précis, rangées par matière — un même
-/// contrôle peut couvrir plusieurs matières.
+/// Notes d'une évaluation précise, rangées par matière — un contrôle
+/// continu ou un examen peut couvrir plusieurs matières ; un module
+/// interarmes ou un stage n'en porte qu'une, son item.
 class _ControleNotesGroup extends StatelessWidget {
   const _ControleNotesGroup({
     required this.controle,

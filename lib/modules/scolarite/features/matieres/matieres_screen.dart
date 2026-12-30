@@ -16,6 +16,11 @@ import 'activites_sportives_tab.dart';
 import 'promotions_tab.dart';
 import 'providers/matieres_providers.dart';
 
+/// Le catalogue de l'Instruction (demande de l'école, 30/12/2026) : les
+/// activités sportives, les matières, les modules interarmes et les stages.
+/// Chaque nature d'évaluation puise ses items dans sa famille ; le
+/// coefficient, lui, se fixe à la saisie de l'évaluation — il n'y a plus
+/// d'affectation par phase.
 class MatieresScreen extends StatelessWidget {
   const MatieresScreen({super.key, this.avecPromotionsEtPhases = true});
 
@@ -28,13 +33,13 @@ class MatieresScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final onglets = <(String, Widget)>[
-      ('Catalogue', const _CatalogueTab()),
       ('Activités sportives', const ActivitesSportivesTab()),
+      for (final categorie in CategorieMatiere.values)
+        (categorie.onglet, _CatalogueTab(categorie: categorie)),
       if (avecPromotionsEtPhases) ...[
         ('Promotions', const PromotionsTab()),
         ('Phases / Stages', const ClassesTab()),
       ],
-      ('Affectations par phase', const _AffectationsTab()),
     ];
     return DefaultTabController(
       key: ValueKey(onglets.length),
@@ -75,12 +80,16 @@ String _divisionNom(List<Division> divisions, String? id) {
   return '—';
 }
 
+/// Une famille du catalogue : ses items, que l'administrateur crée,
+/// renomme ou supprime.
 class _CatalogueTab extends ConsumerWidget {
-  const _CatalogueTab();
+  const _CatalogueTab({required this.categorie});
+
+  final CategorieMatiere categorie;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final matieresAsync = ref.watch(matieresCatalogueProvider);
+    final matieresAsync = ref.watch(catalogueParCategorieProvider(categorie));
     final profile = ref.watch(currentProfileProvider).value;
     final isAdmin = profile?.role == AppRole.admin;
 
@@ -88,7 +97,7 @@ class _CatalogueTab extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SectionHeader(
-          title: 'Catalogue des matières',
+          title: categorie.onglet,
           trailing: isAdmin
               ? FilledButton.icon(
                   onPressed: () => _showAddMatiereDialog(context, ref),
@@ -102,8 +111,8 @@ class _CatalogueTab extends ConsumerWidget {
           child: matieresAsync.when(
             data: (matieres) {
               if (matieres.isEmpty) {
-                return const EmptyState(
-                  message: 'Aucune matière au catalogue.',
+                return EmptyState(
+                  message: categorie.aucun,
                   icon: Icons.menu_book_outlined,
                 );
               }
@@ -184,7 +193,7 @@ class _CatalogueTab extends ConsumerWidget {
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
-        title: const Text('Nouvelle matière'),
+        title: Text(categorie.nouveau),
         content: Form(
           key: formKey,
           child: Column(
@@ -219,12 +228,13 @@ class _CatalogueTab extends ConsumerWidget {
                   .createMatiere(
                     code: codeController.text.trim(),
                     nom: nomController.text.trim(),
+                    categorie: categorie,
                   );
               ref.invalidate(matieresCatalogueProvider);
               if (context.mounted) Navigator.of(context).pop();
               messenger.showSnackBar(
                 const SnackBar(
-                  content: Text('Matière créée avec succès.'),
+                  content: Text('Élément ajouté au catalogue.'),
                   backgroundColor: AppColors.success,
                 ),
               );
@@ -250,7 +260,7 @@ class _CatalogueTab extends ConsumerWidget {
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
-        title: const Text('Modifier la matière'),
+        title: Text('Modifier : ${matiere.nom}'),
         content: Form(
           key: formKey,
           child: Column(
@@ -291,7 +301,7 @@ class _CatalogueTab extends ConsumerWidget {
               if (context.mounted) Navigator.of(context).pop();
               messenger.showSnackBar(
                 const SnackBar(
-                  content: Text('Matière modifiée avec succès.'),
+                  content: Text('Élément modifié.'),
                   backgroundColor: AppColors.success,
                 ),
               );
@@ -313,10 +323,11 @@ class _CatalogueTab extends ConsumerWidget {
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
-        title: const Text('Supprimer la matière'),
+        title: const Text('Supprimer du catalogue'),
         content: Text(
           'Voulez-vous vraiment supprimer « ${matiere.nom} » ? '
-          'Ses affectations aux classes seront également supprimées. Cette action est irréversible.',
+          'Les notes qui portent sur lui seront également supprimées. '
+          'Cette action est irréversible.',
         ),
         actions: [
           TextButton(
@@ -338,10 +349,10 @@ class _CatalogueTab extends ConsumerWidget {
     try {
       await ref.read(matieresRepositoryProvider).deleteMatiere(matiere.id);
       ref.invalidate(matieresCatalogueProvider);
-      ref.invalidate(matiereModulesProvider);
+      ref.invalidate(controleMatieresProvider);
       messenger.showSnackBar(
         const SnackBar(
-          content: Text('Matière supprimée avec succès.'),
+          content: Text('Élément supprimé du catalogue.'),
           backgroundColor: AppColors.success,
         ),
       );
@@ -356,8 +367,6 @@ class _CatalogueTab extends ConsumerWidget {
   }
 }
 
-/// Référentiel des classes (élèves) et stages (stagiaires) par division —
-/// alimente le menu déroulant « Classe » dans l'onglet Affectations.
 /// Les phases et les stages, par division.
 class ClassesTab extends ConsumerWidget {
   const ClassesTab({super.key});
@@ -1083,7 +1092,7 @@ class ClassesTab extends ConsumerWidget {
     try {
       await ref.read(classesRepositoryProvider).delete(classe.id);
       ref.invalidate(classesListProvider);
-      ref.invalidate(matiereModulesProvider);
+      ref.invalidate(controleMatieresProvider);
       messenger.showSnackBar(
         const SnackBar(
           content: Text('Classe supprimée avec succès.'),
@@ -1098,377 +1107,6 @@ class ClassesTab extends ConsumerWidget {
         ),
       );
     }
-  }
-}
-
-class _AffectationsTab extends ConsumerWidget {
-  const _AffectationsTab();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final modulesAsync = ref.watch(matiereModulesProvider);
-    final matieresAsync = ref.watch(matieresCatalogueProvider);
-    final classesAsync = ref.watch(classesListProvider);
-    final divisionsAsync = ref.watch(divisionsProvider);
-    final profile = ref.watch(currentProfileProvider).value;
-    final canWrite =
-        profile != null &&
-        (profile.role == AppRole.admin || profile.role == AppRole.chefDivision);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SectionHeader(
-          title: 'Matières affectées aux classes',
-          trailing: canWrite
-              ? FilledButton.icon(
-                  onPressed: () => _showAssociateDialog(
-                    context,
-                    ref,
-                    matieres: matieresAsync.value ?? const [],
-                    classes: classesAsync.value ?? const [],
-                    divisions: _divisionsInstruisantes(divisionsAsync.value),
-                    profile: profile,
-                  ),
-                  icon: const Icon(Icons.add_link, size: 18),
-                  label: const Text('Affecter'),
-                )
-              : null,
-        ),
-        const SizedBox(height: 16),
-        Expanded(
-          child: modulesAsync.when(
-            data: (modules) {
-              if (modules.isEmpty) {
-                return const EmptyState(
-                  message: 'Aucune matière affectée.',
-                  icon: Icons.link_off,
-                );
-              }
-              final matieresById = {
-                for (final m in matieresAsync.value ?? <Matiere>[]) m.id: m,
-              };
-              final classesById = {
-                for (final c in classesAsync.value ?? <Classe>[]) c.id: c,
-              };
-              final divisionsById = {
-                for (final d in divisionsAsync.value ?? <Division>[]) d.id: d,
-              };
-
-              final modulesByClasse = <String, List<MatiereModule>>{};
-              for (final module in modules) {
-                modulesByClasse
-                    .putIfAbsent(module.classeId, () => [])
-                    .add(module);
-              }
-              final classeIds = modulesByClasse.keys.toList()
-                ..sort(
-                  (a, b) => (classesById[a]?.nom ?? '').toLowerCase().compareTo(
-                    (classesById[b]?.nom ?? '').toLowerCase(),
-                  ),
-                );
-
-              final items = <Widget>[];
-              for (final classeId in classeIds) {
-                final classe = classesById[classeId];
-                final division = classe != null
-                    ? divisionsById[classe.divisionId]
-                    : null;
-                final classeModules = modulesByClasse[classeId]!
-                  ..sort(
-                    (a, b) => (matieresById[a.matiereId]?.nom ?? '')
-                        .toLowerCase()
-                        .compareTo(
-                          (matieresById[b.matiereId]?.nom ?? '').toLowerCase(),
-                        ),
-                  );
-                if (items.isNotEmpty) items.add(const SizedBox(height: 20));
-                items.add(
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(
-                      '${classe?.nom ?? '—'}'
-                      '${division != null ? ' · ${division.nom}' : ''}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ),
-                );
-                for (final module in classeModules) {
-                  final matiere = matieresById[module.matiereId];
-                  items.add(
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Card(
-                        child: ListTile(
-                          leading: const Icon(
-                            Icons.link,
-                            color: AppColors.blueDeep,
-                          ),
-                          title: Text(
-                            matiere?.nom ?? '—',
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              StatusChip(
-                                label:
-                                    'Coef. ${module.coefficient.toStringAsFixed(2)}',
-                              ),
-                              if (canWrite) ...[
-                                const SizedBox(width: 4),
-                                IconButton(
-                                  icon: const Icon(
-                                    Icons.edit_outlined,
-                                    size: 20,
-                                  ),
-                                  tooltip: 'Modifier le coefficient',
-                                  onPressed: () => _showEditCoefficientDialog(
-                                    context,
-                                    ref,
-                                    module,
-                                  ),
-                                ),
-                                IconButton(
-                                  icon: const Icon(
-                                    Icons.delete_outline,
-                                    color: AppColors.danger,
-                                  ),
-                                  onPressed: () async {
-                                    await ref
-                                        .read(matieresRepositoryProvider)
-                                        .deleteModule(module.id);
-                                    ref.invalidate(matiereModulesProvider);
-                                  },
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                }
-              }
-              return ListView(children: items);
-            },
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (error, _) => EmptyState(
-              message: 'Erreur de chargement : ${messageErreur(error)}',
-              icon: Icons.error_outline,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Future<void> _showEditCoefficientDialog(
-    BuildContext context,
-    WidgetRef ref,
-    MatiereModule module,
-  ) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final coefficientController = TextEditingController(
-      text: module.coefficient.toString(),
-    );
-    final formKey = GlobalKey<FormState>();
-
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        scrollable: true,
-        title: const Text('Modifier le coefficient'),
-        content: Form(
-          key: formKey,
-          child: TextFormField(
-            controller: coefficientController,
-            decoration: const InputDecoration(labelText: 'Coefficient'),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            autofocus: true,
-            validator: (v) {
-              final value = double.tryParse(v?.trim() ?? '');
-              if (value == null || value <= 0) return 'Nombre positif requis';
-              return null;
-            },
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Annuler'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              if (!validerFormulaire(context, formKey)) return;
-              await ref
-                  .read(matieresRepositoryProvider)
-                  .updateModuleCoefficient(
-                    id: module.id,
-                    coefficient: double.parse(
-                      coefficientController.text.trim(),
-                    ),
-                  );
-              ref.invalidate(matiereModulesProvider);
-              if (context.mounted) Navigator.of(context).pop();
-              messenger.showSnackBar(
-                const SnackBar(
-                  content: Text('Coefficient modifié avec succès.'),
-                  backgroundColor: AppColors.success,
-                ),
-              );
-            },
-            child: const Text('Enregistrer'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _showAssociateDialog(
-    BuildContext context,
-    WidgetRef ref, {
-    required List<Matiere> matieres,
-    required List<Classe> classes,
-    required List<Division> divisions,
-    required Profile profile,
-  }) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final coefficientController = TextEditingController(text: '1');
-    final formKey = GlobalKey<FormState>();
-    String? matiereId = matieres.isNotEmpty ? matieres.first.id : null;
-    final isAdmin = profile.role == AppRole.admin;
-    String? divisionId = isAdmin
-        ? (divisions.isNotEmpty ? divisions.first.id : null)
-        : profile.divisionId;
-    String? classeId;
-
-    await showDialog<void>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setState) {
-          final classesForDivision = classes
-              .where((c) => c.divisionId == divisionId)
-              .toList();
-          classeId ??= classesForDivision.isNotEmpty
-              ? classesForDivision.first.id
-              : null;
-
-          return AlertDialog(
-            scrollable: true,
-            title: const Text('Affecter une matière'),
-            content: Form(
-              key: formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DropdownButtonFormField<String>(
-                    isExpanded: true,
-                    initialValue: matiereId,
-                    decoration: const InputDecoration(labelText: 'Matière'),
-                    items: [
-                      for (final m in matieres)
-                        DropdownMenuItem(value: m.id, child: Text(m.nom)),
-                    ],
-                    onChanged: (value) => setState(() => matiereId = value),
-                    validator: (value) => value == null ? 'Champ requis' : null,
-                  ),
-                  const SizedBox(height: 12),
-                  if (isAdmin)
-                    DropdownButtonFormField<String>(
-                      isExpanded: true,
-                      initialValue: divisionId,
-                      decoration: const InputDecoration(labelText: 'Division'),
-                      items: [
-                        for (final d in divisions)
-                          DropdownMenuItem(value: d.id, child: Text(d.nom)),
-                      ],
-                      onChanged: (value) => setState(() {
-                        divisionId = value;
-                        classeId = null;
-                      }),
-                      validator: (value) =>
-                          value == null ? 'Champ requis' : null,
-                    )
-                  else
-                    InputDecorator(
-                      decoration: const InputDecoration(labelText: 'Division'),
-                      child: Text(_divisionNom(divisions, divisionId)),
-                    ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    isExpanded: true,
-                    initialValue: classeId,
-                    decoration: const InputDecoration(labelText: 'Classe'),
-                    items: [
-                      for (final c in classesForDivision)
-                        DropdownMenuItem(value: c.id, child: Text(c.nom)),
-                    ],
-                    onChanged: (value) => setState(() => classeId = value),
-                    validator: (value) => value == null
-                        ? 'Aucune classe pour cette division'
-                        : null,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: coefficientController,
-                    decoration: const InputDecoration(labelText: 'Coefficient'),
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    validator: (v) {
-                      final value = double.tryParse(v?.trim() ?? '');
-                      if (value == null || value <= 0) {
-                        return 'Nombre positif requis';
-                      }
-                      return null;
-                    },
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Annuler'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  if (!validerFormulaire(context, formKey) ||
-                      divisionId == null ||
-                      classeId == null) {
-                    return;
-                  }
-                  await ref
-                      .read(matieresRepositoryProvider)
-                      .createModule(
-                        matiereId: matiereId!,
-                        divisionId: divisionId!,
-                        classeId: classeId!,
-                        coefficient: double.parse(
-                          coefficientController.text.trim(),
-                        ),
-                      );
-                  ref.invalidate(matiereModulesProvider);
-                  if (context.mounted) Navigator.of(context).pop();
-                  messenger.showSnackBar(
-                    const SnackBar(
-                      content: Text('Matière affectée avec succès.'),
-                      backgroundColor: AppColors.success,
-                    ),
-                  );
-                },
-                child: const Text('Affecter'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
   }
 }
 

@@ -90,7 +90,7 @@ class StatistiquesClasseTabView extends ConsumerWidget {
               .pourLesApprenants(apprenantsRetenus, (n) => n.apprenantId)
         : null;
     final matiereModulesAsync = _instruction
-        ? ref.watch(matiereModulesProvider)
+        ? ref.watch(controleMatieresProvider)
         : null;
     final sousModulesAsync = _instruction
         ? ref.watch(sousModulesByClasseProvider(classe.id))
@@ -160,7 +160,6 @@ class StatistiquesClasseTabView extends ConsumerWidget {
                   notes: notesAsync?.value ?? const [],
                   coefMatiereById: coefficientsMatieres(
                     matiereModulesAsync?.value ?? const [],
-                    classe.id,
                   ),
                   sousModules: sousModulesAsync?.value ?? const [],
                   absences: absencesAsync?.value ?? const [],

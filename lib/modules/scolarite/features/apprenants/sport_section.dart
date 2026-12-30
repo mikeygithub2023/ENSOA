@@ -12,13 +12,14 @@ import 'providers/controles_providers.dart';
 import 'providers/sport_providers.dart';
 import 'seance_sportive_dialog.dart';
 
-/// La rubrique Sport d'une phase : ses séances, la plus récente en tête.
+/// Les activités sportives d'une phase : ses séances, la plus récente en
+/// tête.
 ///
 /// Le module Sport existe d'office (migration 056) et ne se crée ni ne se
 /// supprime — seul son coefficient dans la moyenne de la phase se règle.
 /// Ce qu'on y ajoute, ce sont des séances : une activité du catalogue,
-/// passée un jour donné. Toutes pèsent le même poids, la note du module est
-/// donc la moyenne simple des séances où l'apprenant est classé.
+/// passée un jour donné, avec le coefficient fixé à sa création. La note du
+/// module est la moyenne pondérée des séances où l'apprenant est classé.
 class SportSection extends ConsumerWidget {
   const SportSection({
     super.key,
@@ -97,7 +98,7 @@ class SportSection extends ConsumerWidget {
       children: [
         Row(
           children: [
-            const Expanded(child: SectionHeader(title: 'Sport')),
+            const Expanded(child: SectionHeader(title: 'Activités sportives')),
             StatusChip(
               label: 'Coefficient ${_format(moduleSport.coefficient)}',
               level: AlertLevel.info,
@@ -115,7 +116,8 @@ class SportSection extends ConsumerWidget {
         const Text(
           'Chaque séance fait passer une activité du catalogue. La '
           'performance saisie devient une note par lecture du barème ; la '
-          'note du module Sport est la moyenne des séances.',
+          'note sportive est la moyenne des séances, pondérée par leur '
+          'coefficient.',
           style: TextStyle(color: AppColors.inkMuted, fontSize: 13),
         ),
         const SizedBox(height: 12),
@@ -224,7 +226,8 @@ class _SeanceTile extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       '${activite?.nom ?? "Activité introuvable"} · '
-                      '${formatJour(seance.dateSeance)}',
+                      '${formatJour(seance.dateSeance)} · '
+                      'coefficient ${_format(sousModule.coefficient)}',
                       style: const TextStyle(
                         color: AppColors.inkMuted,
                         fontSize: 13,
