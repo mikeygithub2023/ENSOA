@@ -1,18 +1,19 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:sig_ensoa/core/format.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import 'package:sig_ensoa/core/erreurs.dart';
+import 'package:sig_ensoa/core/lecteur/lecteur_document.dart';
 import 'package:sig_ensoa/core/theme.dart' hide AlertLevel, AlertLevelColor;
 import '../../models/classe.dart';
 import '../../models/cours.dart';
 import '../../models/division.dart';
 import 'package:sig_ensoa/modules/scolarite/compat.dart';
-import '../../models/promotion.dart';
 import '../../shared/widgets/common.dart';
-import '../../shared/widgets/filtres_scolarite.dart';
 import '../matieres/providers/matieres_providers.dart';
+import 'data/cours_repository.dart';
 import 'providers/cours_providers.dart';
 import 'qcm_editor_dialog.dart';
 import 'register_cours_dialog.dart';
@@ -20,153 +21,235 @@ import 'resultats_devoir_dialog.dart';
 
 final _dateFmt = DateFormat('dd/MM/yyyy');
 
-/// Cours d'une classe/stage, avec ses exercices d'application et ses
-/// devoirs.
+/// Les cours, les exercices ou les devoirs — un onglet chacun.
 ///
-/// Le choix de la division est escamoté dès qu'une seule est visible —
-/// c'est le cas du commandant de division et des deux commandants d'une
-/// promotion, cloisonnés sur la leur : il n'y a rien à choisir.
+/// RÈGLE DU 30/12/2026. Un cours se dépose pour l'un des six publics
+/// ([PublicCours]) : ESOA/S pour tous les élèves de la Formation Initiale et
+/// des Spécialistes, les cinq autres pour les stagiaires de la Formation
+/// Continue selon leur stage. Un exercice ou un devoir se dépose pour une
+/// promotion de la Formation Initiale ou des Spécialistes : la phase ne
+/// compte plus.
 ///
-/// Chacun dépose ses supports — l'élève partage les siens avec sa classe —
-/// mais ne modifie et ne supprime que ce qu'il a déposé, l'encadrement
-/// gardant la main sur toute sa division. Les policies garantissent l'un et
-/// l'autre, l'interface ne fait que les refléter.
+/// Chacun ne voit que les onglets des divisions qui lui sont ouvertes ; les
+/// policies garantissent le reste, l'interface ne fait que les refléter.
 class CoursScreen extends ConsumerStatefulWidget {
-  const CoursScreen({super.key});
+  const CoursScreen({super.key, this.seulement = TypeRessource.cours});
+
+  final TypeRessource seulement;
 
   @override
   ConsumerState<CoursScreen> createState() => _CoursScreenState();
 }
 
 class _CoursScreenState extends ConsumerState<CoursScreen> {
+  PublicCours? _public;
   String? _divisionFilter;
   String? _promotionFilter;
-  String? _stageFilter;
-  String? _classeFilter;
 
   @override
   Widget build(BuildContext context) {
-    final divisions = ref.watch(divisionsProvider).value ?? const <Division>[];
-    final classes = ref.watch(classesListProvider).value ?? const <Classe>[];
+    // La Division de Commandement et Logistique n'instruit personne.
+    final divisions = (ref.watch(divisionsProvider).value ?? const <Division>[])
+        .where((d) => !d.tientDuPersonnel)
+        .toList();
     final profil = ref.watch(currentProfileProvider).value;
-    // Le Commandant de Brigade relève de l'encadrement au même titre que les
-    // autres : le programme d'une phase appartient à qui la commande. Il
-    // était absent de cette liste, si bien que l'écran ne lui offrait ni
-    // dépôt de cours, ni exercice, ni devoir — alors que les politiques,
-    // elles, l'y autorisent désormais sur les phases de sa promotion.
     final encadrement =
         profil?.role == AppRole.admin ||
         profil?.role == AppRole.chefDivision ||
         profil?.role == AppRole.commandantPromotion ||
         profil?.role == AppRole.commandantBrigade;
 
-    final divisionUnique = divisions.length == 1 ? divisions.first : null;
-    final divisionFilter = divisionUnique?.id ?? _divisionFilter;
+    final type = widget.seulement;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SectionHeader(title: type.label),
+        const SizedBox(height: 16),
+        Expanded(
+          child: type == TypeRessource.cours
+              ? _parPublic(divisions, profil, encadrement)
+              : _parPromotion(divisions, profil, encadrement),
+        ),
+      ],
+    );
+  }
 
-    // Sous une division viennent, au même niveau, ses promotions et ses
-    // stages. Une promotion mène ensuite à ses phases ; un stage se suffit
-    // à lui-même.
-    final promotionsDeLaDivision = divisionFilter == null
-        ? const <Promotion>[]
-        : ref.watch(promotionsParDivisionProvider(divisionFilter));
-
-    final classesDeLaDivision = divisionFilter == null
-        ? const <Classe>[]
-        : classes.where((c) => c.divisionId == divisionFilter).toList();
-
-    final stagesDeLaDivision = classesDeLaDivision
-        .where((c) => c.type == ClasseType.stage)
+  /// La division qui dépose pour [public] : celle de l'auteur quand elle le
+  /// dessert, sinon la première qui le dessert.
+  String? _divisionDeposante(
+    PublicCours public,
+    List<Division> divisions,
+    Profile? profil,
+  ) {
+    final candidates = divisions
+        .where((d) => public.codesDivisions.contains(d.code))
         .toList();
+    return candidates
+            .where((d) => d.id == profil?.divisionId)
+            .firstOrNull
+            ?.id ??
+        candidates.firstOrNull?.id;
+  }
 
-    final phasesDeLaPromotion = _promotionFilter == null
+  Widget _parPublic(
+    List<Division> divisions,
+    Profile? profil,
+    bool encadrement,
+  ) {
+    final codes = {for (final d in divisions) d.code};
+    final publics = PublicCours.values
+        .where((p) => p.codesDivisions.any(codes.contains))
+        .toList();
+    if (publics.isEmpty) {
+      return const EmptyState(
+        message: 'Aucun cours ne relève de votre division.',
+        icon: Icons.menu_book_outlined,
+      );
+    }
+    final public = publics.contains(_public) ? _public! : publics.first;
+    final divisionId = _divisionDeposante(public, divisions, profil);
+
+    // Les stages que touche l'onglet, pour que chacun sache d'un coup d'œil
+    // à qui il s'adresse : c'est le nom du stage qui décide.
+    final stages = public == PublicCours.esoaS
         ? const <Classe>[]
-        : classesDeLaDivision
+        : (ref.watch(classesListProvider).value ?? const <Classe>[])
               .where(
                 (c) =>
-                    c.type == ClasseType.phase &&
-                    c.promotionId == _promotionFilter,
+                    c.type == ClasseType.stage &&
+                    divisions.any(
+                      (d) =>
+                          d.id == c.divisionId &&
+                          d.code == codeDivisionFormationContinue,
+                    ) &&
+                    publicDuStage(c.nom) == public,
               )
               .toList();
-
-    // Une phase unique se sélectionne d'elle-même, pour la même raison
-    // qu'une division unique. Un stage retenu vaut sélection directe.
-    final phaseUnique = phasesDeLaPromotion.length == 1
-        ? phasesDeLaPromotion.first
-        : null;
-    final selectedClasse = _stageFilter != null
-        ? classesDeLaDivision.where((c) => c.id == _stageFilter).firstOrNull
-        : (phaseUnique?.id ?? _classeFilter) == null
-        ? null
-        : phasesDeLaPromotion
-              .where((c) => c.id == (phaseUnique?.id ?? _classeFilter))
-              .firstOrNull;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionHeader(title: 'Cours'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final p in publics)
+              FilterChipPill(
+                label: p.label,
+                selected: p == public,
+                onTap: () => setState(() => _public = p),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          public.description,
+          style: const TextStyle(color: AppColors.inkMuted, fontSize: 12),
+        ),
+        if (public != PublicCours.esoaS) ...[
+          const SizedBox(height: 2),
+          Text(
+            stages.isEmpty
+                ? 'Aucun stage en cours ne relève de cet onglet.'
+                : 'Stages concernés : ${stages.map((c) => c.nom).join(', ')}.',
+            style: const TextStyle(color: AppColors.inkMuted, fontSize: 12),
+          ),
+        ],
         const SizedBox(height: 16),
-        if (divisionUnique == null && divisions.isNotEmpty) ...[
+        Expanded(
+          child: divisionId == null
+              ? const SizedBox.shrink()
+              : _ContenuCible(
+                  type: TypeRessource.cours,
+                  cible: CibleRessource.public(public, divisionId: divisionId),
+                  encadrement: encadrement,
+                  profilId: profil?.id,
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _parPromotion(
+    List<Division> divisions,
+    Profile? profil,
+    bool encadrement,
+  ) {
+    final divisionsOuvertes = divisions
+        .where((d) => codesDivisionsExercicesEtDevoirs.contains(d.code))
+        .toList();
+    if (divisionsOuvertes.isEmpty) {
+      return EmptyState(
+        message:
+            'Les ${widget.seulement.label.toLowerCase()} concernent les '
+            'promotions de la Formation Initiale et de la Formation des '
+            'Spécialistes.',
+        icon: Icons.menu_book_outlined,
+      );
+    }
+    final divisionId = divisionsOuvertes.any((d) => d.id == _divisionFilter)
+        ? _divisionFilter!
+        : divisionsOuvertes.first.id;
+    final promotions = ref.watch(promotionsParDivisionProvider(divisionId));
+    // L'écran s'ouvre sur la promotion la plus récente.
+    final promotion =
+        promotions.where((p) => p.id == _promotionFilter).firstOrNull ??
+        promotions.firstOrNull;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (divisionsOuvertes.length > 1) ...[
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final division in divisions)
+              for (final division in divisionsOuvertes)
                 FilterChipPill(
                   label: division.nom,
-                  selected: divisionFilter == division.id,
+                  selected: division.id == divisionId,
                   onTap: () => setState(() {
                     _divisionFilter = division.id;
                     _promotionFilter = null;
-                    _stageFilter = null;
-                    _classeFilter = null;
                   }),
                 ),
             ],
           ),
           const SizedBox(height: 12),
         ],
-        if (promotionsDeLaDivision.isNotEmpty ||
-            stagesDeLaDivision.isNotEmpty) ...[
-          PromotionsEtStagesFilters(
-            promotions: promotionsDeLaDivision,
-            stages: stagesDeLaDivision,
-            choix: ChoixScolarite(
-              promotionId: _promotionFilter,
-              stageId: _stageFilter,
-            ),
-            onChoix: (choix) => setState(() {
-              _promotionFilter = choix.promotionId;
-              _stageFilter = choix.stageId;
-              _classeFilter = null;
-            }),
-          ),
-          const SizedBox(height: 12),
-        ],
-        if (phaseUnique == null && phasesDeLaPromotion.isNotEmpty) ...[
+        if (promotions.length > 1) ...[
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final phase in phasesDeLaPromotion)
+              for (final p in promotions)
                 FilterChipPill(
-                  label: phase.nom,
-                  selected: _classeFilter == phase.id,
-                  onTap: () => setState(() => _classeFilter = phase.id),
+                  label: p.nom,
+                  selected: p.id == promotion?.id,
+                  onTap: () => setState(() => _promotionFilter = p.id),
                 ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
         ],
+        Text(
+          'Toute la promotion les reçoit, quelle que soit sa phase.',
+          style: const TextStyle(color: AppColors.inkMuted, fontSize: 12),
+        ),
+        const SizedBox(height: 16),
         Expanded(
-          child: selectedClasse == null
+          child: promotion == null
               ? const EmptyState(
-                  message:
-                      'Sélectionnez une phase ou un stage pour voir ses cours.',
+                  message: 'Aucune promotion dans cette division.',
                   icon: Icons.menu_book_outlined,
                 )
-              : _ContenuClasse(
-                  classe: selectedClasse,
+              : _ContenuCible(
+                  type: widget.seulement,
+                  cible: CibleRessource.promotion(
+                    promotionId: promotion.id,
+                    nomPromotion: promotion.nom,
+                    divisionId: promotion.divisionId,
+                  ),
                   encadrement: encadrement,
                   profilId: profil?.id,
                 ),
@@ -176,99 +259,85 @@ class _CoursScreenState extends ConsumerState<CoursScreen> {
   }
 }
 
-class _ContenuClasse extends ConsumerWidget {
-  const _ContenuClasse({
-    required this.classe,
+class _ContenuCible extends ConsumerWidget {
+  const _ContenuCible({
+    required this.type,
+    required this.cible,
     required this.encadrement,
     required this.profilId,
   });
 
-  final Classe classe;
+  final TypeRessource type;
+  final CibleRessource cible;
   final bool encadrement;
   final String? profilId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final coursAsync = ref.watch(coursByClasseProvider(classe.id));
+    final ressourcesAsync = ref.watch(ressourcesDeLaCibleProvider(cible.cle));
     final matieres = ref.watch(matieresCatalogueProvider).value ?? const [];
     final matiereNomById = {for (final m in matieres) m.id: m.nom};
+    // Un exercice applique un cours ESOA/S : c'est là qu'on cherche son
+    // parent.
+    final coursParId = type == TypeRessource.cours
+        ? const <String, Cours>{}
+        : {
+            for (final c in ref.watch(coursEsoaSProvider).value ?? const [])
+              c.id: c,
+          };
 
-    return coursAsync.when(
-      data: (ressources) {
-        final coursParId = {
-          for (final r in ressources)
-            if (r.type == TypeRessource.cours) r.id: r,
-        };
-
+    return ressourcesAsync.when(
+      data: (toutes) {
+        final ressources = toutes.where((r) => r.type == type).toList();
         return ListView(
           children: [
-            for (final type in TypeRessource.values) ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          type.label.toUpperCase(),
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.ink,
-                            fontSize: 13,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          type.description,
-                          style: const TextStyle(
-                            color: AppColors.inkMuted,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (encadrement)
-                    OutlinedButton.icon(
-                      onPressed: () => showRegisterCoursDialog(
-                        context,
-                        classe: classe,
-                        coursExistants: ressources,
-                        typeInitial: type,
-                      ),
-                      icon: const Icon(Icons.add, size: 18),
-                      label: const Text('Ajouter'),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              for (final ressource in ressources.where((r) => r.type == type))
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: _RessourceTile(
-                    ressource: ressource,
-                    classe: classe,
-                    ressources: ressources,
-                    matiereNom: ressource.matiereId == null
-                        ? null
-                        : matiereNomById[ressource.matiereId],
-                    coursParent: ressource.coursId == null
-                        ? null
-                        : coursParId[ressource.coursId],
-                    encadrement: encadrement,
-                    profilId: profilId,
-                  ),
-                ),
-              if (!ressources.any((r) => r.type == type))
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
+            Row(
+              children: [
+                Expanded(
                   child: Text(
-                    'Aucun élément enregistré.',
-                    style: TextStyle(color: AppColors.inkMuted, fontSize: 13),
+                    type.description,
+                    style: const TextStyle(
+                      color: AppColors.inkMuted,
+                      fontSize: 12,
+                    ),
                   ),
                 ),
-              const SizedBox(height: 20),
-            ],
+                if (encadrement)
+                  OutlinedButton.icon(
+                    onPressed: () => showRegisterCoursDialog(
+                      context,
+                      cible: cible,
+                      typeInitial: type,
+                      typeFixe: true,
+                    ),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('Ajouter'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            for (final ressource in ressources)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: _RessourceTile(
+                  ressource: ressource,
+                  cible: cible,
+                  matiereNom: ressource.matiereId == null
+                      ? null
+                      : matiereNomById[ressource.matiereId],
+                  coursParent: ressource.coursId == null
+                      ? null
+                      : coursParId[ressource.coursId],
+                  encadrement: encadrement,
+                  profilId: profilId,
+                  typeFixe: true,
+                ),
+              ),
+            if (ressources.isEmpty)
+              Text(
+                'Aucun élément enregistré.',
+                style: TextStyle(color: AppColors.inkMuted, fontSize: 13),
+              ),
           ],
         );
       },
@@ -284,19 +353,21 @@ class _ContenuClasse extends ConsumerWidget {
 class _RessourceTile extends ConsumerStatefulWidget {
   const _RessourceTile({
     required this.ressource,
-    required this.classe,
-    required this.ressources,
+    required this.cible,
     required this.matiereNom,
     required this.coursParent,
+    this.typeFixe = false,
     required this.encadrement,
     required this.profilId,
   });
 
   final Cours ressource;
-  final Classe classe;
-  final List<Cours> ressources;
+  final CibleRessource cible;
   final String? matiereNom;
   final Cours? coursParent;
+
+  /// Voir `showRegisterCoursDialog`.
+  final bool typeFixe;
   final bool encadrement;
   final String? profilId;
 
@@ -306,12 +377,55 @@ class _RessourceTile extends ConsumerStatefulWidget {
 
 class _RessourceTileState extends ConsumerState<_RessourceTile> {
   bool _telechargement = false;
+  bool _ouverture = false;
 
   /// L'encadrement a la main sur toute sa division ; chacun, sur ce qu'il a
   /// lui-même déposé. Même règle que les policies, reflétée ici pour ne pas
   /// proposer un bouton qui échouerait.
   bool get _peutModifier =>
       widget.encadrement || widget.ressource.createdBy == widget.profilId;
+
+  /// Ouvre le document dans le lecteur de l'application.
+  ///
+  /// Le même écran que l'élève : un cours mal rendu l'est pour les deux, et
+  /// se corrige une fois. L'instructeur vérifie ainsi ce que ses élèves
+  /// verront, ce qu'un fichier enregistré sur son poste et ouvert dans Word
+  /// ne lui dirait pas.
+  ///
+  /// Enregistrer reste offert à côté : on ouvre pour lire, on enregistre
+  /// pour retravailler le document ou le porter ailleurs.
+  Future<void> _ouvrir() async {
+    final ressource = widget.ressource;
+    final path = ressource.fichierPath;
+    if (path == null || _ouverture) return;
+    setState(() => _ouverture = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final navigateur = Navigator.of(context);
+    try {
+      final octets = await ref
+          .read(coursRepositoryProvider)
+          .telechargerDocument(path);
+      if (!mounted) return;
+      await navigateur.push(
+        MaterialPageRoute<void>(
+          builder: (context) => LecteurDocument(
+            nom: ressource.fichierNom ?? 'document',
+            octets: octets,
+            sousTitre: ressource.titre,
+          ),
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Erreur : ${messageErreur(e)}'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _ouverture = false);
+    }
+  }
 
   /// Le bucket étant privé, le document est téléchargé puis proposé à
   /// l'enregistrement sur le poste — pas d'ouverture par URL.
@@ -379,7 +493,7 @@ class _RessourceTileState extends ConsumerState<_RessourceTile> {
     if (confirme != true) return;
     try {
       await ref.read(coursRepositoryProvider).deleteCours(widget.ressource.id);
-      ref.invalidate(coursByClasseProvider(widget.classe.id));
+      ref.invalidate(ressourcesDeLaCibleProvider(widget.cible.cle));
       messenger.showSnackBar(
         const SnackBar(
           content: Text('Élément supprimé.'),
@@ -403,7 +517,7 @@ class _RessourceTileState extends ConsumerState<_RessourceTile> {
       if (widget.matiereNom != null) widget.matiereNom!,
       if (ressource.dateSeance != null)
         '${ressource.type == TypeRessource.cours ? 'Séance du' : 'Remis le'} '
-            '${_dateFmt.format(ressource.dateSeance!)}',
+            '${jourEtHeure(ressource.dateSeance!, _dateFmt.format(ressource.dateSeance!))}',
       if (widget.coursParent != null)
         'Suite de « ${widget.coursParent!.titre} »',
     ].join(' · ');
@@ -454,20 +568,30 @@ class _RessourceTileState extends ConsumerState<_RessourceTile> {
             const SizedBox(width: 16),
             if (ressource.dateRemise != null) ...[
               StatusChip(
-                label: 'À rendre le ${_dateFmt.format(ressource.dateRemise!)}',
+                label:
+                    'À rendre le '
+                    '${jourEtHeure(ressource.dateRemise!, _dateFmt.format(ressource.dateRemise!))}',
                 level: ressource.echeanceDepassee
                     ? AlertLevel.critical
                     : AlertLevel.warning,
               ),
               const SizedBox(width: 8),
             ],
-            if (ressource.aUnDocument)
+            if (ressource.aUnDocument) ...[
+              OutlinedButton.icon(
+                onPressed: _ouverture ? null : _ouvrir,
+                icon: const Icon(Icons.menu_book_outlined, size: 18),
+                label: Text(_ouverture ? 'Ouverture...' : 'Ouvrir'),
+              ),
+              const SizedBox(width: 8),
               OutlinedButton.icon(
                 onPressed: _telechargement ? null : _telecharger,
                 icon: const Icon(Icons.download_outlined, size: 18),
-                label: Text(_telechargement ? 'Téléchargement...' : 'Document'),
-              )
-            else
+                label: Text(
+                  _telechargement ? 'Téléchargement...' : 'Enregistrer',
+                ),
+              ),
+            ] else
               const Text(
                 'Sans document',
                 style: TextStyle(color: AppColors.inkMuted, fontSize: 12),
@@ -489,7 +613,7 @@ class _RessourceTileState extends ConsumerState<_RessourceTile> {
                   onPressed: () => showResultatsDevoirDialog(
                     context,
                     devoir: ressource,
-                    classe: widget.classe,
+                    cible: widget.cible,
                   ),
                   icon: const Icon(Icons.leaderboard_outlined, size: 18),
                   label: const Text('Résultats'),
@@ -502,9 +626,9 @@ class _RessourceTileState extends ConsumerState<_RessourceTile> {
                 tooltip: 'Modifier',
                 onPressed: () => showRegisterCoursDialog(
                   context,
-                  classe: widget.classe,
-                  coursExistants: widget.ressources,
+                  cible: widget.cible,
                   cours: ressource,
+                  typeFixe: widget.typeFixe,
                 ),
               ),
               IconButton(

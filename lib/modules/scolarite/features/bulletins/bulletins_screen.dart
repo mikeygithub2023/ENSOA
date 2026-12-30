@@ -87,8 +87,10 @@ class _BulletinsScreenState extends ConsumerState<BulletinsScreen> {
         const SectionHeader(title: 'Bulletins'),
         const SizedBox(height: 16),
         divisionsAsync.when(
+          // La Division de Commandement et Logistique n'instruit
+          // personne : elle n'a pas de bulletin à produire.
           data: (divisions) => _DivisionFilters(
-            divisions: divisions,
+            divisions: divisions.where((d) => !d.tientDuPersonnel).toList(),
             selected: _divisionFilter,
             onSelect: (id) => setState(() {
               _divisionFilter = id;
@@ -223,7 +225,7 @@ class _BulletinConfigState extends ConsumerState<_BulletinConfig> {
           .read(controlesRepositoryProvider)
           .fetchByControleIds([for (final c in included) c.id]);
       final matieres = await ref.read(matieresCatalogueProvider.future);
-      final matiereModules = await ref.read(matiereModulesProvider.future);
+      final matiereModules = await ref.read(controleMatieresProvider.future);
       final sousModules = await ref
           .read(sousModulesRepositoryProvider)
           .fetchByClasse(classe.id);
@@ -251,7 +253,7 @@ class _BulletinConfigState extends ConsumerState<_BulletinConfig> {
             controles: included,
             notes: notes.where((n) => n.apprenantId == apprenant.id).toList(),
             matieres: matieres,
-            matiereModules: matiereModules,
+            controleMatieres: matiereModules,
             sousModules: sousModules,
             photo: photosById[apprenant.id],
           ),
@@ -493,7 +495,7 @@ class _BulletinPromotionConfigState
           .read(controlesRepositoryProvider)
           .fetchByControleIds([for (final c in included) c.id]);
       final matieres = await ref.read(matieresCatalogueProvider.future);
-      final matiereModules = await ref.read(matiereModulesProvider.future);
+      final matiereModules = await ref.read(controleMatieresProvider.future);
       final armoiries = (await rootBundle.load(
         'assets/images/armoiries_ci.png',
       )).buffer.asUint8List();
@@ -525,7 +527,7 @@ class _BulletinPromotionConfigState
               controles: included,
               notes: notes.where((n) => n.apprenantId == apprenant.id).toList(),
               matieres: matieres,
-              matiereModules: matiereModules,
+              controleMatieres: matiereModules,
               sousModules: sousModules,
               photo: photosById[apprenant.id],
             ),

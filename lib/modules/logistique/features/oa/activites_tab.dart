@@ -96,7 +96,7 @@ class _ActivitesTabContentState extends ConsumerState<ActivitesTabContent> {
                   ),
                   title: Text(a.titre),
                   subtitle: Text(
-                    '${df.format(a.dateActivite)}${a.lieu != null ? ' · ${a.lieu}' : ''}'
+                    '${a.periode(df.format)}${a.lieu != null ? ' · ${a.lieu}' : ''}'
                     '${tachesActivite.isNotEmpty ? ' · $validees/${tachesActivite.length} tâches validées' : ' · Aucune tâche assignée'}',
                   ),
                   trailing: StatusChip(

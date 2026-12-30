@@ -106,57 +106,6 @@ class AuditEntry {
   }
 }
 
-class CreateUserRequest {
-  const CreateUserRequest({
-    required this.email,
-    required this.password,
-    required this.nom,
-    required this.prenom,
-    required this.role,
-    required this.divisionId,
-    this.promotionId,
-    this.grade,
-    this.apprenantType,
-    this.matricule,
-    this.classeId,
-  });
-
-  final String email;
-  final String password;
-  final String nom;
-  final String prenom;
-  final AppRole role;
-  final String? divisionId;
-
-  /// La promotion commandée — n'a de sens que pour un Commandant de
-  /// Brigade, dont c'est toute la portée.
-  final String? promotionId;
-
-  final String? grade;
-  final String? apprenantType;
-  final String? matricule;
-  final String? classeId;
-
-  Map<String, dynamic> toJson() {
-    return {
-      'email': email,
-      'password': password,
-      'nom': nom,
-      'prenom': prenom,
-      'role': role.dbValue,
-      'divisionId': divisionId,
-      if (role == AppRole.commandantBrigade) 'promotionId': promotionId,
-      'grade': grade,
-      if (role == AppRole.eleveStagiaire)
-        'apprenant': {
-          'type': apprenantType,
-          'matricule': matricule,
-          'classeId': classeId,
-        },
-    };
-  }
-}
-
 class AdminRepository {
   Future<List<Profile>> fetchProfiles() async {
     final rows = await socle
@@ -189,20 +138,6 @@ class AdminRepository {
     ];
   }
 
-  Future<void> createUser(CreateUserRequest request) async {
-    final response = await supabase.functions.invoke(
-      'create-user',
-      body: request.toJson(),
-    );
-    if (response.status != 200) {
-      final data = response.data;
-      final message = data is Map && data['error'] != null
-          ? data['error'].toString()
-          : 'Création impossible';
-      throw Exception(message);
-    }
-  }
-
   Future<void> updateProfile({
     required String id,
     required String nom,
@@ -227,19 +162,5 @@ class AdminRepository {
           'grade': grade,
         })
         .eq('id', id);
-  }
-
-  Future<void> deleteUser(String userId) async {
-    final response = await supabase.functions.invoke(
-      'delete-user',
-      body: {'userId': userId},
-    );
-    if (response.status != 200) {
-      final data = response.data;
-      final message = data is Map && data['error'] != null
-          ? data['error'].toString()
-          : 'Suppression impossible';
-      throw Exception(message);
-    }
   }
 }

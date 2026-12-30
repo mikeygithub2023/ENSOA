@@ -30,6 +30,40 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_BUILD=${FLUTT
 # Disable Windows macros that collide with C++ standard library functions.
 target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 
+# La capture d'ecran : fermee par defaut, ouverte seulement sur demande.
+#
+# L'application montre des dossiers d'eleves, des consultations medicales et
+# des inventaires d'armement. Une capture les sort sans laisser de trace au
+# journal d'audit.
+#
+# Pour une version de DIAGNOSTIC -- celle qu'on utilise pour envoyer une
+# copie d'ecran decrivant une anomalie :
+#
+#   .\outils\installateur_windows.ps1 -Diagnostic
+#
+# Le script pose la variable d'environnement lue plus bas, puis vide le cache
+# CMake. A la main, si besoin :
+#
+#   $env:SIG_ENSOA_CAPTURE_AUTORISEE = '1'
+#   Remove-Item build\windows\x64\CMakeCache.txt
+#   flutter build windows --release
+#
+# L'oubli se fait du bon cote : sans drapeau, la version est protegee.
+option(SIG_ENSOA_CAPTURE_AUTORISEE
+  "Produire une version de diagnostic, capturable a l'ecran" OFF)
+# `flutter build windows` n'offre aucun moyen de passer un -D a CMake : le
+# script d'empaquetage passe donc par l'environnement, et vide le cache
+# CMake pour que le changement soit relu.
+if(DEFINED ENV{SIG_ENSOA_CAPTURE_AUTORISEE})
+  set(SIG_ENSOA_CAPTURE_AUTORISEE ON)
+endif()
+if(SIG_ENSOA_CAPTURE_AUTORISEE)
+  target_compile_definitions(${BINARY_NAME} PRIVATE "SIG_ENSOA_CAPTURE_AUTORISEE")
+  message(WARNING
+    "SIG ENSOA : version de DIAGNOSTIC, la capture d'ecran est AUTORISEE. "
+    "Ne la distribuez pas.")
+endif()
+
 # Add dependency libraries and include directories. Add any application-specific
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)

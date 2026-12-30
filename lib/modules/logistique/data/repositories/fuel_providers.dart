@@ -179,8 +179,7 @@ SouteStock _souteStockFromRow(Map<String, dynamic> row) {
   );
 }
 
-const _selectSouteStockAvecRepartition =
-    '*, repartition(libelle, supprime_le)';
+const _selectSouteStockAvecRepartition = '*, repartition(libelle, supprime_le)';
 
 class SouteStocksNotifier extends Notifier<List<SouteStock>> {
   @override
@@ -193,9 +192,11 @@ class SouteStocksNotifier extends Notifier<List<SouteStock>> {
     final rows = await logistique
         .from('soute_type_stock')
         .select(_selectSouteStockAvecRepartition);
-    state = (rows as List)
-        .map((r) => _souteStockFromRow(r as Map<String, dynamic>))
-        .toList();
+    state =
+        (rows as List)
+            .map((r) => _souteStockFromRow(r as Map<String, dynamic>))
+            .toList()
+          ..sort(parRepartition);
     ref.read(chargementProvider.notifier).marquerCharge('soute_stocks');
   }
 
@@ -206,6 +207,26 @@ class SouteStocksNotifier extends Notifier<List<SouteStock>> {
   /// Elle naît avec la soute, par un déclencheur de la base : une soute
   /// sans elle serait une soute où l'on ne peut rien déposer.
   static const activitesOrdinaires = 'Activités Ordinaires';
+
+  /// L'ordre de lecture d'une soute : « Activités Ordinaires » en tête, le
+  /// reste par ordre alphabétique.
+  ///
+  /// C'est ce qui vient d'arriver et attend d'être réparti, puis ce qui est
+  /// déjà affecté. La règle vivait dans `soutesRegroupeesProvider` seul ;
+  /// elle est remontée ici pour que TOUS ceux qui lisent ces lignes en
+  /// bénéficient — la liste déroulante des répartitions, dans le formulaire
+  /// de distribution, les rendait dans l'ordre de la base, c'est-à-dire
+  /// aucun, et il changeait d'un rafraîchissement à l'autre.
+  ///
+  /// Elle ne se délègue pas au serveur : « en tête » n'est pas une colonne.
+  static int parRepartition(SouteStock a, SouteStock b) {
+    final aAccueil = a.repartitionLibelle == activitesOrdinaires;
+    final bAccueil = b.repartitionLibelle == activitesOrdinaires;
+    if (aAccueil != bAccueil) return aAccueil ? -1 : 1;
+    return a.repartitionLibelle.toLowerCase().compareTo(
+      b.repartitionLibelle.toLowerCase(),
+    );
+  }
 
   /// La ligne de stock où déposer le carburant reçu par cette soute.
   ///
@@ -350,22 +371,10 @@ final soutesRegroupeesProvider = Provider<List<SouteAvecRepartitions>>((ref) {
   final soutes = ref.watch(soutesProvider);
   final stocks = ref.watch(souteStocksProvider);
 
-  /// « Activités Ordinaires » en tête, le reste par ordre alphabétique.
-  ///
-  /// C'est la lecture naturelle d'une soute : ce qui vient d'arriver et
-  /// attend d'être réparti, puis ce qui est déjà affecté. Sans tri, l'ordre
-  /// était celui que la base renvoyait — c'est-à-dire aucun, et il changeait
-  /// d'un rafraîchissement à l'autre.
-  int rang(SouteStock a, SouteStock b) {
-    final aAccueil =
-        a.repartitionLibelle == SouteStocksNotifier.activitesOrdinaires;
-    final bAccueil =
-        b.repartitionLibelle == SouteStocksNotifier.activitesOrdinaires;
-    if (aAccueil != bAccueil) return aAccueil ? -1 : 1;
-    return a.repartitionLibelle.toLowerCase().compareTo(
-      b.repartitionLibelle.toLowerCase(),
-    );
-  }
+  // L'ordre est celui de `SouteStocksNotifier.parRepartition`, désormais
+  // déjà appliqué à la source. On le réapplique ici parce que le filtrage
+  // ci-dessous reconstruit des listes : les garder triées coûte un tri sur
+  // quelques lignes et ne dépend plus de l'ordre d'arrivée.
 
   return [
     for (final soute in soutes)
@@ -378,7 +387,7 @@ final soutesRegroupeesProvider = Provider<List<SouteAvecRepartitions>>((ref) {
             stocks
                 .where((s) => s.souteId == soute.id && !s.repartitionSupprimee)
                 .toList()
-              ..sort(rang),
+              ..sort(SouteStocksNotifier.parRepartition),
       ),
   ];
 });
@@ -742,6 +751,8 @@ class DepotagesInternesNotifier extends Notifier<List<DepotageInterne>> {
         souteLibelle: soutes[souteId] ?? 'Soute retirée',
         sourceLibelle: nomDe(r['source_stock_id']),
         destinationLibelle: nomDe(r['destination_stock_id']),
+        sourceStockId: r['source_stock_id'].toString(),
+        destinationStockId: r['destination_stock_id'].toString(),
         typeCarburant: r['type_carburant'] as String,
         quantite: r['quantite'] as int,
         utilisateurId: r['utilisateur_id'].toString(),
@@ -776,6 +787,57 @@ class DepotagesInternesNotifier extends Notifier<List<DepotageInterne>> {
         'p_quantite': quantite,
         'p_motif': motif,
       },
+    );
+    await ref.read(souteStocksProvider.notifier).refresh();
+    await refresh();
+  }
+
+  /// Corrige une ventilation déjà enregistrée — une quantité mal frappée, un
+  /// carburant confondu, BA1 servie à la place de CA2.
+  ///
+  /// La ligne garde son identifiant, sa date et son auteur : on corrige un
+  /// transfert, on n'en invente pas un second.
+  ///
+  /// Comme pour la création, tout se passe dans la base et en une seule
+  /// opération : elle rend d'abord ce que la ventilation avait donné, puis
+  /// reprend selon la saisie nouvelle. Le faire ici, en deux mouvements,
+  /// laisserait du carburant en l'air si le second échouait — et le contrôle
+  /// de solde serait contournable.
+  Future<void> corriger({
+    required String id,
+    required String souteId,
+    required String repartitionCibleId,
+    required String typeCarburant,
+    required int quantite,
+    String? motif,
+  }) async {
+    await logistique.rpc(
+      'corriger_depotage_interne',
+      params: {
+        'p_id': int.parse(id),
+        'p_soute_id': int.parse(souteId),
+        'p_repartition_cible': int.parse(repartitionCibleId),
+        'p_type_carburant': typeCarburant,
+        'p_quantite': quantite,
+        'p_motif': motif,
+      },
+    );
+    await ref.read(souteStocksProvider.notifier).refresh();
+    await refresh();
+  }
+
+  /// Annule une ventilation : le carburant retourne en Activités Ordinaires
+  /// et la ligne quitte le journal.
+  ///
+  /// La base refuse si la répartition servie ne détient plus ces litres — ils
+  /// ont été distribués depuis. Une ventilation ne fait entrer ni sortir un
+  /// litre de l'école : la reprendre à qui ne l'a plus creuserait sa
+  /// répartition et gonflerait l'accueil d'autant, et le total de la soute
+  /// mentirait dans les deux sens à la fois.
+  Future<void> annuler(String id) async {
+    await logistique.rpc(
+      'annuler_depotage_interne',
+      params: {'p_id': int.parse(id)},
     );
     await ref.read(souteStocksProvider.notifier).refresh();
     await refresh();

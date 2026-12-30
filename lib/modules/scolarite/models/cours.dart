@@ -1,3 +1,15 @@
+/// MINUIT VEUT DIRE « SANS HEURE » : la date vaut alors toute la journée.
+///
+/// ⚠ C'est une CONVENTION, pas une déduction. Un devoir réellement dû à
+/// minuit pile ne peut donc pas se dire — et c'est sans conséquence : « le 10
+/// à 00 h 00 » se lirait de toute façon « le 9 au soir ». En échange, les
+/// milliers de dates déjà saisies sans heure gardent leur sens exact.
+///
+/// Les tâches quotidiennes suivent déjà la même règle (`taches_vue.dart`) et
+/// la base la reprend dans le texte de ses notifications.
+bool porteUneHeure(DateTime? quand) =>
+    quand != null && (quand.hour != 0 || quand.minute != 0);
+
 /// Nature d'un document pédagogique. Un exercice d'application et un devoir
 /// se décrivent comme un cours — seul leur rôle diffère, d'où une simple
 /// nature plutôt que trois tables.
@@ -44,6 +56,78 @@ extension TypeRessourceValue on TypeRessource {
   };
 }
 
+/// À qui va un cours (demande de l'école, 30/12/2026). Un exercice et un
+/// devoir, eux, vont à une promotion de la Formation Initiale ou des
+/// Spécialistes : la phase ne compte plus.
+enum PublicCours { esoaS, modulesArmes, ca1, ca2, ba1, ba2 }
+
+const _publicCoursDbValues = {
+  PublicCours.esoaS: 'esoa_s',
+  PublicCours.modulesArmes: 'modules_armes',
+  PublicCours.ca1: 'ca1',
+  PublicCours.ca2: 'ca2',
+  PublicCours.ba1: 'ba1',
+  PublicCours.ba2: 'ba2',
+};
+
+PublicCours? publicCoursFromString(String? value) {
+  for (final e in _publicCoursDbValues.entries) {
+    if (e.value == value) return e.key;
+  }
+  return null;
+}
+
+/// Le public d'un stage de la Formation Continue, d'après son nom : « CA1 »,
+/// « Stage CA 1 », « ba-2 2026 »… Tout autre stage relève des modules armes.
+///
+/// ⚠ Pendant de `scolarite.public_du_stage` (migration du 30/12/2026) : la
+/// base décide de ce que voit le stagiaire, l'écran ne fait que l'annoncer.
+/// Changer l'un, c'est changer l'autre.
+PublicCours publicDuStage(String nom) {
+  final m = RegExp(
+    r'(?:^|[^A-Za-z0-9À-ÿ])(CA|BA)[\s-]*([12])(?:$|[^A-Za-z0-9À-ÿ])',
+    caseSensitive: false,
+  ).firstMatch(nom);
+  if (m == null) return PublicCours.modulesArmes;
+  return publicCoursFromString('${m.group(1)!.toLowerCase()}${m.group(2)}') ??
+      PublicCours.modulesArmes;
+}
+
+extension PublicCoursValue on PublicCours {
+  String get value => _publicCoursDbValues[this]!;
+
+  /// L'intitulé de l'onglet.
+  String get label => switch (this) {
+    PublicCours.esoaS => 'ESOA/S',
+    PublicCours.modulesArmes => 'Modules armes',
+    PublicCours.ca1 => 'CA1',
+    PublicCours.ca2 => 'CA2',
+    PublicCours.ba1 => 'BA1',
+    PublicCours.ba2 => 'BA2',
+  };
+
+  /// Qui voit les cours de cet onglet, en une ligne.
+  String get description => switch (this) {
+    PublicCours.esoaS =>
+      'Tous les élèves de la Formation Initiale et de la Formation des '
+          'Spécialistes dont l\'accès est actif.',
+    PublicCours.modulesArmes =>
+      'Les stagiaires de la Division de Formation Continue en module arme.',
+    _ => 'Les stagiaires de la Formation Continue du stage $label.',
+  };
+
+  /// Les divisions dont l'encadrement dépose dans cet onglet.
+  Set<String> get codesDivisions => this == PublicCours.esoaS
+      ? const {'formation_initiale', 'formation_specialistes'}
+      : const {'formation_continue'};
+}
+
+/// Les divisions dont les promotions reçoivent exercices et devoirs.
+const codesDivisionsExercicesEtDevoirs = {
+  'formation_initiale',
+  'formation_specialistes',
+};
+
 /// Un document pédagogique d'une classe/stage : un cours, un exercice
 /// d'application ou un devoir.
 ///
@@ -55,7 +139,9 @@ class Cours {
   const Cours({
     required this.id,
     required this.divisionId,
-    required this.classeId,
+    this.classeId,
+    this.publicCours,
+    this.promotionId,
     required this.type,
     required this.titre,
     required this.createdAt,
@@ -73,7 +159,16 @@ class Cours {
 
   final String id;
   final String divisionId;
-  final String classeId;
+
+  /// Le stage d'un exercice ou d'un devoir d'avant le 30/12/2026 ; nul pour
+  /// tout le reste.
+  final String? classeId;
+
+  /// Le public d'un cours ; nul pour un exercice ou un devoir.
+  final PublicCours? publicCours;
+
+  /// La promotion d'un exercice ou d'un devoir ; nulle pour un cours.
+  final String? promotionId;
   final TypeRessource type;
   final String titre;
   final DateTime createdAt;
@@ -117,32 +212,57 @@ class Cours {
 
   /// Un devoir dont l'échéance est passée — le distinguer évite de le
   /// présenter comme encore à rendre.
-  bool get echeanceDepassee {
+  /// La séance — pour un devoir, la remise aux apprenants — porte-t-elle
+  /// une heure ?
+  bool get seanceAUneHeure => porteUneHeure(dateSeance);
+
+  /// L'échéance porte-t-elle une heure ?
+  bool get echeanceAUneHeure => porteUneHeure(dateRemise);
+
+  /// L'INSTANT À PARTIR DUQUEL LE DEVOIR EST EN RETARD.
+  ///
+  /// Avec une heure, c'est elle. **Sans heure, l'élève a la journée
+  /// entière** : la limite est le lendemain à zéro heure. Prendre la date
+  /// elle-même mettrait en retard, dès la première minute du jour
+  /// d'échéance, tout devoir à rendre « le 10/12 ».
+  ///
+  /// Tout ce qui juge le retard passe par ici : le modèle, les orientations
+  /// de l'élève, l'affichage. Une seconde copie de ce calcul finirait par
+  /// diverger d'une journée.
+  DateTime? get finDeLecheance {
     final remise = dateRemise;
-    if (remise == null) return false;
-    final aujourdhui = DateTime.now();
-    return remise.isBefore(
-      DateTime(aujourdhui.year, aujourdhui.month, aujourdhui.day),
-    );
+    if (remise == null) return null;
+    if (porteUneHeure(remise)) return remise;
+    return DateTime(remise.year, remise.month, remise.day + 1);
   }
+
+  bool get echeanceDepassee =>
+      finDeLecheance?.isBefore(DateTime.now()) ?? false;
 
   factory Cours.fromJson(Map<String, dynamic> json) {
     return Cours(
       id: json['id'] as String,
       divisionId: json['division_id'] as String,
-      classeId: json['classe_id'] as String,
+      classeId: json['classe_id'] as String?,
+      publicCours: publicCoursFromString(json['public'] as String?),
+      promotionId: json['promotion_id'] as String?,
       type: typeRessourceFromString(json['type'] as String? ?? 'cours'),
       titre: json['titre'] as String,
       createdAt: DateTime.parse(json['created_at'] as String),
       matiereId: json['matiere_id'] as String?,
       coursId: json['cours_id'] as String?,
       description: json['description'] as String?,
+      // ⚠ `.toLocal()` N'EST PAS DE LA COQUETTERIE. Depuis que les colonnes
+      // sont des `timestamptz`, Postgres rend « 2026-12-10T14:00:00+00:00 »
+      // et `DateTime.parse` en fait une date UTC. Sans conversion, `.hour`
+      // serait lu dans le mauvais fuseau — et comme minuit veut dire « sans
+      // heure », une date pourrait perdre ou gagner son heure en route.
       dateSeance: json['date_seance'] == null
           ? null
-          : DateTime.parse(json['date_seance'] as String),
+          : DateTime.parse(json['date_seance'] as String).toLocal(),
       dateRemise: json['date_remise'] == null
           ? null
-          : DateTime.parse(json['date_remise'] as String),
+          : DateTime.parse(json['date_remise'] as String).toLocal(),
       dureeMinutes: json['duree_minutes'] as int?,
       fichierPath: json['fichier_path'] as String?,
       fichierNom: json['fichier_nom'] as String?,
@@ -247,7 +367,26 @@ class ResultatDevoir {
     required this.bareme,
     this.terminee,
     this.horsDelai = false,
+    this.motifFermeture,
+    this.appels = 0,
   });
+
+  /// Pourquoi la copie s'est fermée (règle du 30/12/2026) : `remise`,
+  /// `sortie`, `reprise`, `temps_ecoule`. Nul pour les copies d'avant.
+  final String? motifFermeture;
+
+  /// Appels reçus pendant la composition : ils ne ferment pas la copie,
+  /// l'instructeur en voit le compte.
+  final int appels;
+
+  /// Ce que l'instructeur lit de la fermeture, quand ce n'est pas une
+  /// remise ordinaire.
+  String? get fermetureLabel => switch (motifFermeture) {
+    'sortie' => 'Fermée : sortie de l\'application',
+    'reprise' => 'Fermée : sujet rouvert',
+    'temps_ecoule' => 'Fermée : temps écoulé',
+    _ => null,
+  };
 
   final String apprenantId;
   final int note;
@@ -281,6 +420,8 @@ class ResultatDevoir {
           ? null
           : DateTime.parse(json['terminee_at'] as String),
       horsDelai: json['hors_delai'] as bool? ?? false,
+      motifFermeture: json['motif_fermeture'] as String?,
+      appels: json['appels'] as int? ?? 0,
     );
   }
 }

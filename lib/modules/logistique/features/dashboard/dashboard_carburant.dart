@@ -20,11 +20,23 @@ import 'alertes_card.dart';
 /// deux lignes sur douze. Il a désormais le sien — les soutes, les dépotages,
 /// les distributions —, et les tâches que l'Officier Adjoint lui confie.
 class DashboardCarburant extends ConsumerWidget {
-  const DashboardCarburant({super.key, this.sansCadre = false});
+  const DashboardCarburant({
+    super.key,
+    this.sansCadre = false,
+    this.versGestion,
+  });
 
   /// Rendre le contenu nu, sans titre ni défilement propre : la page unifiée
   /// s'en charge.
   final bool sansCadre;
+
+  /// Ce que font les alertes et les cartes quand on les touche.
+  ///
+  /// Par défaut, elles mènent à `/logistique/carburant`. Emboîté dans
+  /// l'espace du soutien pétrolier, ce chemin ferait sortir de la page pour y
+  /// revenir : la gestion est juste à côté, sous l'onglet voisin. Le parent
+  /// passe alors de quoi changer d'onglet.
+  final VoidCallback? versGestion;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -42,27 +54,20 @@ class DashboardCarburant extends ConsumerWidget {
       'depotages',
       'distributions',
     ])) {
-      return const ScreenScaffold(
-        title: 'Tableau de bord',
-        children: [SkeletonDashboard()],
-      );
+      // Sans cadre, le squelette se rend nu : la page qui réunit les onglets
+      // porte déjà le titre et le défilement.
+      return sansCadre
+          ? const SkeletonDashboard()
+          : const ScreenScaffold(
+              title: 'Tableau de bord',
+              children: [SkeletonDashboard()],
+            );
     }
 
     final totalStock = soutesAvecStock.fold<int>(
       0,
       (s, x) => s + x.stock.quantiteTotale,
     );
-
-    // Une soute peut porter plusieurs répartitions : on additionne les lignes
-    // qui la concernent, pour n'annoncer qu'un chiffre par soute.
-    final parSoute = <String, int>{};
-    for (final x in soutesAvecStock) {
-      parSoute[x.soute.libelle] =
-          (parSoute[x.soute.libelle] ?? 0) + x.stock.quantiteTotale;
-    }
-    final soutesParVolume =
-        parSoute.entries.map((e) => (e.key, e.value)).toList()
-          ..sort((a, b) => b.$2.compareTo(a.$2));
 
     // « Du jour » veut dire du jour. Le journal porte tout l'historique : le
     // filtrer ici est ce qui rend le titre vrai.
@@ -79,8 +84,15 @@ class DashboardCarburant extends ConsumerWidget {
         .where((j) => !j.entree)
         .fold<int>(0, (s, j) => s + j.quantite);
 
-    void versCarburant() => context.go('/logistique/carburant');
-    void versActivites() => context.go('/logistique/activites');
+    void versCarburant() {
+      if (versGestion != null) {
+        versGestion!();
+      } else {
+        context.go('/logistique/carburant');
+      }
+    }
+
+    void versActivites() => context.go('/logistique/taches');
 
     final alertes = <Alerte>[
       for (final s in soutesAlerte)
@@ -130,10 +142,11 @@ class DashboardCarburant extends ConsumerWidget {
         },
       ),
       const SizedBox(height: 16),
-      SoutesStockCard(
-        title: 'Carburant en soute',
-        total: totalStock,
-        soutes: soutesParVolume,
+      GasoilEtSuperCards(
+        lignes: [
+          for (final x in soutesAvecStock)
+            (x.soute.libelle, x.stock.qteGasoil, x.stock.qteSuper),
+        ],
       ),
       const SizedBox(height: 24),
       const SectionHeader(title: 'Suivi du soutien pétrolier'),

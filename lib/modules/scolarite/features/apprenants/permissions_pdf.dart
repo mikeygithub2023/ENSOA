@@ -5,10 +5,10 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../../models/apprenant.dart';
-import '../../models/classe.dart';
 import '../../models/division.dart';
 import '../../models/permission.dart';
 import 'pdf_header.dart';
+import 'package:sig_ensoa/core/telephone.dart';
 
 /// Tout ce qu'il faut pour imprimer une permission — regroupé ici pour ne
 /// pas faire dépendre le générateur PDF des providers Riverpod.
@@ -16,13 +16,11 @@ class PermissionPrintData {
   const PermissionPrintData({
     required this.permission,
     required this.apprenant,
-    required this.classe,
     required this.division,
   });
 
   final Permission permission;
   final Apprenant apprenant;
-  final Classe classe;
   final Division division;
 }
 
@@ -142,7 +140,7 @@ pw.Widget _permissionHalf({
     apprenant.urgenceNom,
     if (apprenant.urgenceLien != null && apprenant.urgenceLien!.isNotEmpty)
       '(${apprenant.urgenceLien})',
-    apprenant.urgenceContact,
+    telephoneLisible(apprenant.urgenceContact, vide: ''),
   ].where((s) => s != null && s.trim().isNotEmpty).join(' ');
 
   final personneAPrevenir =
@@ -259,7 +257,7 @@ pw.Widget _permissionHalf({
             // imprimé, est celui de l'élève — c'est à lui qu'on téléphone
             // pendant sa permission. La personne saisie au formulaire est
             // celle qu'on prévient s'il arrive quelque chose.
-            _field('CONTACT', apprenant.telephone ?? ''),
+            _field('CONTACT', telephoneLisible(apprenant.telephone, vide: '')),
             _field("PERSONNE A PREVENIR EN CAS D'URGENCE", personneAPrevenir),
           ],
         ),

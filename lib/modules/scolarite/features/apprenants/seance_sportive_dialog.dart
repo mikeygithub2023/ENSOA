@@ -52,6 +52,7 @@ class _SeanceDialog extends ConsumerStatefulWidget {
 
 class _SeanceDialogState extends ConsumerState<_SeanceDialog> {
   late final TextEditingController _nomCtrl;
+  late final TextEditingController _coefCtrl;
   String? _activiteId;
   late DateTime _date;
   bool _submitting = false;
@@ -65,6 +66,13 @@ class _SeanceDialogState extends ConsumerState<_SeanceDialog> {
     _nomCtrl = TextEditingController(
       text: widget.existing?.sousModule.nom ?? '',
     );
+    final coef = widget.existing?.sousModule.coefficient ?? 1;
+    _coefCtrl = TextEditingController(
+      text: coef == coef.roundToDouble()
+          ? coef.toStringAsFixed(0)
+          : coef.toString(),
+    );
+    _coefCtrl.addListener(() => setState(() {}));
     _activiteId = widget.existing?.seance.activiteId;
     _date = widget.existing?.seance.dateSeance ?? DateTime.now();
     _nomCtrl.addListener(() => setState(() {}));
@@ -73,10 +81,21 @@ class _SeanceDialogState extends ConsumerState<_SeanceDialog> {
   @override
   void dispose() {
     _nomCtrl.dispose();
+    _coefCtrl.dispose();
     super.dispose();
   }
 
-  bool get _isValid => _activiteId != null && _nomCtrl.text.trim().isNotEmpty;
+  /// Le coefficient de la séance dans la note des activités sportives,
+  /// fixé à sa création (demande de l'école, 30/12/2026).
+  num? get _coefficient {
+    final v = num.tryParse(_coefCtrl.text.trim().replaceAll(',', '.'));
+    return v == null || v <= 0 ? null : v;
+  }
+
+  bool get _isValid =>
+      _activiteId != null &&
+      _nomCtrl.text.trim().isNotEmpty &&
+      _coefficient != null;
 
   Future<void> _submit() async {
     if (!_isValid) return;
@@ -92,6 +111,7 @@ class _SeanceDialogState extends ConsumerState<_SeanceDialog> {
           activiteId: _activiteId!,
           nom: _nomCtrl.text.trim(),
           dateSeance: _date,
+          coefficient: _coefficient!,
         );
       } else {
         await repo.createSeance(
@@ -99,6 +119,7 @@ class _SeanceDialogState extends ConsumerState<_SeanceDialog> {
           activiteId: _activiteId!,
           nom: _nomCtrl.text.trim(),
           dateSeance: _date,
+          coefficient: _coefficient!,
         );
       }
       ref.invalidate(seancesSportivesProvider(widget.moduleSportId));
@@ -141,7 +162,7 @@ class _SeanceDialogState extends ConsumerState<_SeanceDialog> {
                 if (activites.isEmpty) {
                   return const Text(
                     'Aucune activité sportive au catalogue. Créez-en une '
-                    'dans Matières › Activités sportives, avec son barème, '
+                    'dans Catalogue › Activités sportives, avec son barème, '
                     'avant de programmer une séance.',
                     style: TextStyle(color: AppColors.inkMuted, fontSize: 13),
                   );
@@ -190,6 +211,17 @@ class _SeanceDialogState extends ConsumerState<_SeanceDialog> {
               decoration: const InputDecoration(
                 labelText: 'Nom de la séance',
                 hintText: 'Ex. : Cross de rentrée',
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _coefCtrl,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: const InputDecoration(
+                labelText: 'Coefficient',
+                helperText: 'Le poids de cette séance dans la note sportive.',
               ),
             ),
             const SizedBox(height: 16),

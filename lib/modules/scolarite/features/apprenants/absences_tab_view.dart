@@ -10,6 +10,7 @@ import '../../models/classe.dart';
 import '../../models/division.dart';
 import '../../shared/widgets/common.dart';
 import '../matieres/providers/matieres_providers.dart';
+import 'bureaux.dart';
 import 'portee_promotion.dart';
 import 'providers/absences_providers.dart';
 import 'providers/apprenants_providers.dart';
@@ -21,6 +22,7 @@ class AbsencesTabView extends ConsumerWidget {
     required this.division,
     required this.classe,
     this.classesRetenues,
+    this.apprenantsRetenus,
   });
 
   /// Nulle sous « Toutes » : la vue cumule alors ce que l'utilisateur a le
@@ -30,6 +32,11 @@ class AbsencesTabView extends ConsumerWidget {
 
   /// Phases d'une promotion sélectionnée sans phase précise, nul sinon.
   final Set<String>? classesRetenues;
+
+  /// Les élèves d'une section retenue, nommément — nul sous « toutes les
+  /// sections ». Une section traverse les phases de sa promotion : elle ne
+  /// se dit pas en classes, mais par ceux qu'elle tient.
+  final Set<String>? apprenantsRetenus;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -42,14 +49,16 @@ class AbsencesTabView extends ConsumerWidget {
                 : division != null
                 ? ref.watch(apprenantsByDivisionProvider(division.id))
                 : ref.watch(apprenantsListProvider))
-            .dansLesClasses(portee, (a) => a.classeId);
+            .dansLesClasses(portee, (a) => a.classeId)
+            .pourLesApprenants(apprenantsRetenus, (a) => a.id);
     final absencesAsync =
         (classe != null
                 ? ref.watch(absencesByClasseProvider(classe.id))
                 : division != null
                 ? ref.watch(absencesByDivisionProvider(division.id))
                 : ref.watch(absencesToutesProvider))
-            .dansLesClasses(portee, (a) => a.classeId);
+            .dansLesClasses(portee, (a) => a.classeId)
+            .pourLesApprenants(apprenantsRetenus, (a) => a.apprenantId);
     final classesAsync = ref.watch(classesListProvider);
 
     return Column(
@@ -58,9 +67,12 @@ class AbsencesTabView extends ConsumerWidget {
         Row(
           children: [
             const Expanded(child: SectionHeader(title: 'Absences')),
-            // La saisie demande une division ET une phase : sous « Toutes »,
-            // il n'y a rien à quoi rattacher l'enregistrement.
-            if (classe != null && division != null)
+            // La saisie demande une division, et une phase quand il y en a
+            // une. Le personnel de l'école n'en a pas : c'est sa division
+            // qui le délimite. Sous « Toutes », en revanche, il n'y a rien à
+            // quoi rattacher l'enregistrement.
+            if (division != null &&
+                ouvreUneFiche(division: division, classeInscription: classe))
               FilledButton.icon(
                 onPressed: apprenantsAsync.maybeWhen(
                   data: (apprenants) => apprenants.isEmpty
@@ -101,11 +113,12 @@ class AbsencesTabView extends ConsumerWidget {
                     separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (context, index) {
                       final absence = absences[index];
+                      final classeId = absence.classeId;
                       return _AbsenceTile(
                         absence: absence,
                         apprenant: apprenantsById[absence.apprenantId],
-                        classeNom: classe == null
-                            ? classesById[absence.classeId]?.nom
+                        classeNom: classe == null && classeId != null
+                            ? classesById[classeId]?.nom
                             : null,
                         onDelete: () => _confirmDelete(context, ref, absence),
                         onMarkRetour: () => _markRetour(context, ref, absence),
@@ -129,6 +142,17 @@ class AbsencesTabView extends ConsumerWidget {
         ),
       ],
     );
+  }
+
+  /// Tout ce qui peut porter cette absence : la phase quand il y en a une,
+  /// la division toujours, et la vue d'ensemble.
+  void _rafraichir(WidgetRef ref, Absence absence) {
+    final classeId = absence.classeId;
+    if (classeId != null) {
+      ref.invalidate(absencesByClasseProvider(classeId));
+    }
+    ref.invalidate(absencesByDivisionProvider(absence.divisionId));
+    ref.invalidate(absencesToutesProvider);
   }
 
   Future<void> _confirmDelete(
@@ -158,8 +182,7 @@ class AbsencesTabView extends ConsumerWidget {
     if (confirmed != true) return;
     try {
       await ref.read(absencesRepositoryProvider).deleteAbsence(absence.id);
-      ref.invalidate(absencesByClasseProvider(absence.classeId));
-      ref.invalidate(absencesByDivisionProvider(absence.divisionId));
+      _rafraichir(ref, absence);
       messenger.showSnackBar(
         const SnackBar(
           content: Text('Absence supprimée.'),
@@ -196,8 +219,7 @@ class AbsencesTabView extends ConsumerWidget {
             justifiee: result.justifiee,
             motif: result.motif,
           );
-      ref.invalidate(absencesByClasseProvider(absence.classeId));
-      ref.invalidate(absencesByDivisionProvider(absence.divisionId));
+      _rafraichir(ref, absence);
       messenger.showSnackBar(
         const SnackBar(
           content: Text('Retour enregistré.'),

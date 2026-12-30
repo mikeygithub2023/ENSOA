@@ -5,7 +5,6 @@ import 'package:intl/intl.dart';
 import 'package:sig_ensoa/core/erreurs.dart';
 import 'package:sig_ensoa/core/theme.dart' hide AlertLevel, AlertLevelColor;
 import '../../models/apprenant.dart';
-import '../../models/classe.dart';
 import '../../models/cours.dart';
 import '../../shared/widgets/common.dart';
 import '../../shared/widgets/ligne_cartes.dart';
@@ -24,23 +23,23 @@ final _dateFmt = DateFormat('dd/MM/yyyy à HH:mm');
 Future<void> showResultatsDevoirDialog(
   BuildContext context, {
   required Cours devoir,
-  required Classe classe,
+  required CibleRessource cible,
 }) {
   return showDialog<void>(
     context: context,
     builder: (context) => Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       insetPadding: const EdgeInsets.all(24),
-      child: _ResultatsDevoirDialog(devoir: devoir, classe: classe),
+      child: _ResultatsDevoirDialog(devoir: devoir, cible: cible),
     ),
   );
 }
 
 class _ResultatsDevoirDialog extends ConsumerWidget {
-  const _ResultatsDevoirDialog({required this.devoir, required this.classe});
+  const _ResultatsDevoirDialog({required this.devoir, required this.cible});
 
   final Cours devoir;
-  final Classe classe;
+  final CibleRessource cible;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -50,7 +49,10 @@ class _ResultatsDevoirDialog extends ConsumerWidget {
         ? screenSize.height - 48
         : 760.0;
 
-    final apprenantsAsync = ref.watch(apprenantsByClasseProvider(classe.id));
+    // Toute la promotion reçoit le devoir, quelle que soit sa phase.
+    final apprenantsAsync = ref.watch(
+      apprenantsByPromotionProvider(cible.promotionId ?? ''),
+    );
     final resultatsAsync = ref.watch(resultatsDevoirProvider(devoir.id));
 
     return SizedBox(
@@ -75,7 +77,7 @@ class _ResultatsDevoirDialog extends ConsumerWidget {
                         ),
                       ),
                       Text(
-                        '${classe.nom} (${classe.type.label})',
+                        cible.libelle,
                         style: const TextStyle(
                           color: AppColors.inkMuted,
                           fontSize: 13,
@@ -97,7 +99,7 @@ class _ResultatsDevoirDialog extends ConsumerWidget {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
-            child: _Publication(devoir: devoir, classe: classe),
+            child: _Publication(devoir: devoir, cible: cible),
           ),
           Expanded(
             child: apprenantsAsync.when(
@@ -346,6 +348,30 @@ class _LigneResultat extends StatelessWidget {
                         level: AlertLevel.critical,
                       ),
                     ],
+                    // Règle du 30/12/2026 : la copie fermée d'office, et les
+                    // appels qui ne l'ont pas fermée.
+                    if (resultat?.fermetureLabel != null ||
+                        (resultat?.appels ?? 0) > 0) ...[
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          if (resultat!.fermetureLabel != null)
+                            StatusChip(
+                              label: resultat.fermetureLabel!,
+                              level: AlertLevel.warning,
+                            ),
+                          if (resultat.appels > 0)
+                            StatusChip(
+                              label: resultat.appels == 1
+                                  ? '1 appel reçu'
+                                  : '${resultat.appels} appels reçus',
+                              level: AlertLevel.info,
+                            ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -454,10 +480,10 @@ class _Kpi extends StatelessWidget {
 /// empêche les premiers à composer de renseigner les suivants. Une fois tous
 /// passés, l'instructeur ouvre et chacun voit la sienne.
 class _Publication extends ConsumerStatefulWidget {
-  const _Publication({required this.devoir, required this.classe});
+  const _Publication({required this.devoir, required this.cible});
 
   final Cours devoir;
-  final Classe classe;
+  final CibleRessource cible;
 
   @override
   ConsumerState<_Publication> createState() => _PublicationState();
@@ -477,7 +503,7 @@ class _PublicationState extends ConsumerState<_Publication> {
       await ref
           .read(coursRepositoryProvider)
           .publierResultats(widget.devoir.id, publies: valeur);
-      ref.invalidate(coursByClasseProvider(widget.classe.id));
+      ref.invalidate(ressourcesDeLaCibleProvider(widget.cible.cle));
       messenger.showSnackBar(
         SnackBar(
           content: Text(

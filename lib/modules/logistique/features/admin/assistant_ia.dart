@@ -1,3 +1,4 @@
+import 'package:sig_ensoa/core/erreurs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,7 +10,7 @@ import '../../shared/widgets/widgets.dart';
 
 /// L'assistant — l'administrateur pose une question en langage naturel sur
 /// l'état de l'école ; la fonction serveur `assistant-ia` rassemble un
-/// instantané des données, interroge DeepSeek, et renvoie une réponse
+/// instantané des données, interroge le modèle, et renvoie une réponse
 /// structurée (texte + graphique éventuel) affichée ici.
 class AssistantIa extends ConsumerStatefulWidget {
   const AssistantIa({super.key});
@@ -53,7 +54,7 @@ class _AssistantIaState extends ConsumerState<AssistantIa> {
         ),
       );
     } catch (e) {
-      setState(() => _erreur = 'Erreur : $e');
+      setState(() => _erreur = 'Erreur : ${messageErreur(e)}');
     } finally {
       if (mounted) setState(() => _enCours = false);
       await Future.delayed(const Duration(milliseconds: 100));

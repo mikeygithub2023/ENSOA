@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../models/apprenant.dart';
+import '../../../models/diplome_personnel.dart';
 import '../../matieres/providers/matieres_providers.dart';
 import '../data/apprenants_repository.dart';
 
@@ -68,6 +69,14 @@ final monApprenantProvider = FutureProvider.autoDispose
 final apprenantDiplomesProvider = FutureProvider.autoDispose
     .family<List<String>, String>((ref, apprenantId) {
       return ref.watch(apprenantsRepositoryProvider).fetchDiplomes(apprenantId);
+    });
+
+/// Les diplômes militaires et civils d'un membre du personnel.
+final diplomesPersonnelProvider = FutureProvider.autoDispose
+    .family<List<DiplomePersonnel>, String>((ref, apprenantId) {
+      return ref
+          .watch(apprenantsRepositoryProvider)
+          .fetchDiplomesPersonnel(apprenantId);
     });
 
 /// URL signée temporaire pour afficher la photo d'un apprenant (bucket privé).

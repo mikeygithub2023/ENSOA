@@ -10,7 +10,7 @@
       le serveur.
     -->
     <application
-        android:label="SIG ENSOA"
+        android:label="@string/app_label"
         android:name="${applicationName}"
         android:allowBackup="false"
         android:fullBackupContent="false"

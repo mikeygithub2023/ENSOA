@@ -5,15 +5,29 @@
 // de commandement, pas une conséquence automatique de l'inscription.
 //
 // Identifiants : le numéro de téléphone de l'élève sert de login et de mot
-// de passe initial. Supabase authentifie par courriel, pas par numéro : on
-// fabrique donc une adresse à partir du numéro normalisé
-// (0908070405 -> 0908070405@eleve.ensoa.ci). L'application mobile ne
-// demandera que le numéro et reconstituera l'adresse — l'élève n'a jamais à
-// connaître ce détail.
+// de passe d'ouverture. Supabase authentifie par courriel, pas par numéro :
+// on fabrique donc une adresse à partir du numéro normalisé
+// (0908070405 -> 0908070405@sig.ensoa.ci). L'élève ne saisit que son
+// numéro ; l'application recompose l'adresse et ne la lui montre jamais.
 //
-// ⚠ Le numéro n'est pas un secret : il figure sur la fiche de l'élève et
-// ses camarades le connaissent. C'est un mot de passe d'ouverture, à faire
-// changer à la première connexion.
+// ⚠ LE DOMAINE DOIT RESTER CELUI DE `lib/core/identite.dart`. Le
+// sous-domaine a valu `eleve` ici, et `sig` côté application. Les comptes
+// naissaient donc à une adresse que personne n'allait jamais interroger :
+// l'élève saisissait le bon numéro, le bon mot de passe, et s'entendait
+// répondre « identifiant ou mot de passe incorrect » — le même message que
+// pour une faute de frappe. Rien côté serveur ne pouvait le signaler : les
+// deux moitiés étaient cohérentes chacune de son côté.
+// `test/espaces_eleves_domaine_test.dart` rapproche désormais les deux.
+//
+// ⚠ LE NUMÉRO N'EST PAS UN SECRET : il figure sur la fiche de l'élève et
+// ses camarades le connaissent. Il ne vaut que comme mot de passe
+// d'OUVERTURE. Ce qui le rend acceptable n'est pas le drapeau
+// `doit_changer_mot_de_passe` — un drapeau que l'application seule lirait
+// ne protègerait rien, puisque l'application est un binaire que l'élève
+// contrôle. C'est la migration `le_serveur_impose_le_changement`, qui
+// referme la base tant que le mot de passe posé ici n'a pas été remplacé.
+// Si vous déployez cette fonction sans cette migration, chaque élève peut
+// lire le dossier de ses camarades avec leur numéro de téléphone.
 //
 // Les tables sont désignées par leur schéma : le profil vit dans `socle`,
 // l'apprenant et son cursus dans `scolarite`.
@@ -22,11 +36,13 @@
 // clé service, jamais embarquée dans l'application.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { servir } from "../_shared/cors.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
-const DOMAINE = "eleve.ensoa.ci";
+/// Le même que `Identite.domaine`, côté application. Voir l'en-tête.
+const DOMAINE = "sig.ensoa.ci";
 
 type Payload = {
   action: "creer" | "supprimer";
@@ -42,9 +58,10 @@ type Resultat = {
   statut: "cree" | "supprime" | "ignore";
   motif?: string;
 
-  /// Le mot de passe d'ouverture, tiré au hasard et rendu ici une seule
-  /// fois : il n'est stocké nulle part, et l'administrateur doit le
-  /// remettre à l'élève.
+  /// Le mot de passe d'ouverture : le numéro de téléphone normalisé, qui
+  /// est aussi l'identifiant. Rendu pour que l'écran puisse l'afficher sans
+  /// le rededuire — si la règle de normalisation change un jour, l'écran
+  /// suivra sans qu'on y pense.
   motDePasse?: string;
 };
 
@@ -69,20 +86,7 @@ function nomComplet(a: { prenom: string | null; nom: string | null }): string {
     "Apprenant";
 }
 
-/// Un mot de passe d'ouverture que personne ne peut deviner.
-///
-/// Douze caractères tirés d'un alphabet sans ambiguïté — ni O/0, ni I/l/1 —
-/// parce qu'un adjudant va le dicter à un élève, et qu'un mot de passe
-/// qu'on recopie mal est un mot de passe qu'on finit par écrire sur un
-/// papier collé à la tablette.
-function motDePasseAleatoire(): string {
-  const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
-  const octets = new Uint8Array(12);
-  crypto.getRandomValues(octets);
-  return Array.from(octets, (o) => alphabet[o % alphabet.length]).join("");
-}
-
-Deno.serve(async (req) => {
+servir(async (req) => {
   if (req.method !== "POST") {
     return jsonResponse({ error: "Méthode non autorisée" }, 405);
   }
@@ -234,20 +238,21 @@ Deno.serve(async (req) => {
       continue;
     }
 
-    // Le mot de passe d'ouverture n'est plus le numéro de téléphone.
+    // Le mot de passe d'ouverture est le numéro lui-même.
     //
-    // Il l'était, et le commentaire de la migration qui a créé ces espaces
-    // le reconnaissait : « il figure sur la fiche de l'élève et ses
-    // camarades le connaissent ». Or le drapeau « mot de passe à changer »
-    // n'est appliqué que par le routeur Flutter : aucune politique ne le
-    // lit. Un camarade appelait donc /auth/v1/token avec le numéro et
-    // obtenait un jeton pleinement valide, sans jamais voir l'écran de
-    // changement.
+    // Il a été tiré au hasard pendant un temps, pour une bonne raison : le
+    // numéro figure sur la fiche et les camarades le connaissent. Mais le
+    // tirage n'était rendu qu'une fois, dans la réponse, et l'application
+    // ne le lisait pas : il était perdu à la seconde où le compte naissait.
+    // Aucun élève ne pouvait plus entrer, et l'administrateur n'avait rien
+    // à lui donner. Le remède était pire que le mal qu'il traitait.
     //
-    // Le mot de passe est désormais tiré au hasard et rendu à
-    // l'administrateur, qui le remet à l'élève. Personne ne peut le
-    // deviner à partir du dossier.
-    const motDePasseInitial = motDePasseAleatoire();
+    // Ce qui protège l'élève n'est donc pas le secret de ce mot de passe :
+    // c'est que la base reste FERMÉE tant qu'il n'a pas été remplacé. Un
+    // camarade qui se connecte avec le numéro obtient un jeton valide et
+    // ne lit rien — ni notes, ni absences, ni consultations. Voir la
+    // migration `le_serveur_impose_le_changement`.
+    const motDePasseInitial = telephone;
     const email = `${telephone}@${DOMAINE}`;
     const { data: cree, error: creationError } = await admin.auth.admin
       .createUser({
