@@ -95,15 +95,27 @@ class _Ligne {
 
 /// Un contrôle continu/examen peut couvrir plusieurs matières (une note par
 /// matière) : la ligne du bulletin agrège ces notes en une moyenne pondérée
-/// par le coefficient actuel de chaque matière (écran Matières). Un module,
-/// lui, agrège les notes de ses sous-modules, pondérées par leur propre
-/// coefficient.
+/// par le coefficient que ce contrôle donne à chaque matière. Les
+/// activités sportives, elles, se lisent séance par séance : chacune a son
+/// coefficient, fixé à sa création, et compte comme une évaluation.
 List<_Ligne> _lignesPourType(
   BulletinPrintData item,
   List<Controle> controles,
   ControleType type,
   Map<String, num> coefMatiereById,
 ) {
+  if (type == ControleType.sport) {
+    final ids = {for (final c in controles) c.id};
+    return [
+      for (final seance in item.sousModules)
+        if (ids.contains(seance.moduleId))
+          _Ligne(
+            libelle: seance.nom,
+            coefficient: seance.coefficient,
+            note: _noteSeance(item.notes, seance.id),
+          ),
+    ];
+  }
   return [
     for (final controle in controles)
       _Ligne(
@@ -117,6 +129,13 @@ List<_Ligne> _lignesPourType(
         ),
       ),
   ];
+}
+
+num? _noteSeance(List<Note> notes, String seanceId) {
+  for (final note in notes) {
+    if (note.sousModuleId == seanceId) return note.note;
+  }
+  return null;
 }
 
 /// L'intitulé d'une ligne.

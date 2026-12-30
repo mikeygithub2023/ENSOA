@@ -9,6 +9,9 @@ import '../../models/controle.dart';
 import '../../models/division.dart';
 import 'package:sig_ensoa/modules/scolarite/compat.dart';
 import '../../shared/widgets/common.dart';
+import '../matieres/providers/matieres_providers.dart';
+import 'avancement_notes.dart';
+import 'providers/apprenants_providers.dart';
 import 'providers/controles_providers.dart';
 import 'register_controle_dialog.dart';
 import 'sport_section.dart';
@@ -229,7 +232,7 @@ class _ControleSection extends ConsumerWidget {
   }
 }
 
-class _ControleTile extends StatelessWidget {
+class _ControleTile extends ConsumerWidget {
   const _ControleTile({
     required this.controle,
     required this.peutCorriger,
@@ -248,7 +251,23 @@ class _ControleTile extends StatelessWidget {
   final VoidCallback onDelete;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Les notes de CE contrôle : la page de saisie les recharge à chaque
+    // note enregistrée, et le compte suit sans attendre.
+    final notes = ref.watch(notesByControleProvider(controle.id)).value;
+    final apprenants = ref
+        .watch(apprenantsByClasseProvider(controle.classeId))
+        .value;
+    final matieres = ref.watch(controleMatieresProvider).value;
+    final avancement = notes == null || apprenants == null || matieres == null
+        ? null
+        : avancementDesNotes(
+            controle: controle,
+            notes: notes,
+            apprenants: {for (final a in apprenants) a.id},
+            matieresDuControle: matieres,
+          );
+
     return Material(
       color: AppColors.blueMist,
       shape: RoundedRectangleBorder(
@@ -267,6 +286,8 @@ class _ControleTile extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 16),
+            AvancementChip(avancement: avancement),
+            const SizedBox(width: 8),
             StatusChip(
               label: 'Coefficient ${controle.coefficient}',
               level: AlertLevel.info,

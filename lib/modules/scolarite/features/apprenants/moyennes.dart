@@ -115,8 +115,45 @@ num? noteDirecte(List<Note> notes, String controleId) {
   return null;
 }
 
-/// Moyenne pondérée d'un apprenant sur [controles], chaque évaluation pesant
-/// son propre coefficient. `null` s'il n'est classé nulle part.
+/// Ce qu'une évaluation apporte à la moyenne générale : des couples
+/// (coefficient, note), une note absente laissant l'apprenant non classé.
+///
+/// Une évaluation ordinaire n'en apporte qu'un, à son coefficient. Le
+/// module Sport, lui, n'a pas de poids propre (demande de l'école,
+/// 30/12/2026 : le coefficient se fixe à l'ajout de chaque note) : chacune
+/// de ses séances compte comme une évaluation, à son coefficient.
+List<({num coefficient, num? note})> poidsDansLaMoyenne(
+  Controle controle,
+  List<Note> notes,
+  Map<String, num> coefMatiereById, {
+  List<SousModule> sousModules = const [],
+}) {
+  if (controle.type == ControleType.sport) {
+    return [
+      for (final seance in sousModules)
+        if (seance.moduleId == controle.id)
+          (
+            coefficient: seance.coefficient,
+            note: _noteDuSousModule(notes, seance.id),
+          ),
+    ];
+  }
+  return [
+    (
+      coefficient: controle.coefficient,
+      note: noteAuControle(
+        controle,
+        notes,
+        coefMatiereById,
+        sousModules: sousModules,
+      ),
+    ),
+  ];
+}
+
+/// Moyenne pondérée d'un apprenant sur [controles], chaque évaluation — et
+/// chaque séance sportive — pesant son propre coefficient. `null` s'il
+/// n'est classé nulle part.
 ///
 /// [notes] ne doit contenir que les notes de cet apprenant.
 num? moyenneGenerale({
@@ -128,15 +165,17 @@ num? moyenneGenerale({
   num totalCoef = 0;
   num totalPoints = 0;
   for (final controle in controles) {
-    final note = noteAuControle(
+    for (final p in poidsDansLaMoyenne(
       controle,
       notes,
       coefMatiereById,
       sousModules: sousModules,
-    );
-    if (note == null) continue;
-    totalCoef += controle.coefficient;
-    totalPoints += note * controle.coefficient;
+    )) {
+      final note = p.note;
+      if (note == null) continue;
+      totalCoef += p.coefficient;
+      totalPoints += note * p.coefficient;
+    }
   }
   return totalCoef == 0 ? null : totalPoints / totalCoef;
 }

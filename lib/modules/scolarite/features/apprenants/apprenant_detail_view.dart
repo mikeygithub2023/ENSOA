@@ -1711,7 +1711,7 @@ class _ModuleNotesGroup extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                '${module.libelle} · Coefficient ${module.coefficient}',
+                module.libelle,
                 style: const TextStyle(
                   fontWeight: FontWeight.w700,
                   fontSize: 13,
@@ -1732,9 +1732,12 @@ class _ModuleNotesGroup extends StatelessWidget {
           children: [
             for (final note in sortedNotes) ...[
               _NoteTile(
-                label:
-                    sousModulesById[note.sousModuleId]?.nom ??
-                    'Sous-module inconnu',
+                label: switch (sousModulesById[note.sousModuleId]) {
+                  final seance? =>
+                    '${seance.nom} · coefficient '
+                        '${_formatNote(seance.coefficient)}',
+                  null => 'Séance inconnue',
+                },
                 note: note,
                 detail: performances[note.sousModuleId],
               ),

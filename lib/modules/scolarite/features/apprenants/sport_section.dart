@@ -7,6 +7,7 @@ import '../../models/classe.dart';
 import '../../models/controle.dart';
 import '../../models/sous_module.dart';
 import '../../shared/widgets/common.dart';
+import 'avancement_notes.dart';
 import 'providers/apprenants_providers.dart';
 import 'providers/controles_providers.dart';
 import 'providers/sport_providers.dart';
@@ -16,10 +17,10 @@ import 'seance_sportive_dialog.dart';
 /// tête.
 ///
 /// Le module Sport existe d'office (migration 056) et ne se crée ni ne se
-/// supprime — seul son coefficient dans la moyenne de la phase se règle.
-/// Ce qu'on y ajoute, ce sont des séances : une activité du catalogue,
-/// passée un jour donné, avec le coefficient fixé à sa création. La note du
-/// module est la moyenne pondérée des séances où l'apprenant est classé.
+/// supprime. Il n'a pas de poids propre (demande de l'école, 30/12/2026) :
+/// ce qu'on y ajoute, ce sont des séances — une activité du catalogue,
+/// passée un jour donné — et chacune compte dans la moyenne avec le
+/// coefficient fixé à sa création.
 class SportSection extends ConsumerWidget {
   const SportSection({
     super.key,
@@ -90,8 +91,10 @@ class SportSection extends ConsumerWidget {
         ref.watch(activitesSportivesProvider).value ??
         const <ActiviteSportive>[];
     final activitesById = {for (final a in activites) a.id: a};
-    final apprenants =
-        ref.watch(apprenantsByClasseProvider(classe.id)).value ?? const [];
+    final apprenantsAsync = ref.watch(apprenantsByClasseProvider(classe.id));
+    final apprenants = apprenantsAsync.value ?? const [];
+    final notesSport = ref.watch(notesByControleProvider(moduleSport.id)).value;
+    final idsApprenants = {for (final a in apprenants) a.id};
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -99,11 +102,6 @@ class SportSection extends ConsumerWidget {
         Row(
           children: [
             const Expanded(child: SectionHeader(title: 'Activités sportives')),
-            StatusChip(
-              label: 'Coefficient ${_format(moduleSport.coefficient)}',
-              level: AlertLevel.info,
-            ),
-            const SizedBox(width: 8),
             FilledButton.icon(
               onPressed: () =>
                   showSeanceDialog(context, moduleSportId: moduleSport.id),
@@ -115,9 +113,8 @@ class SportSection extends ConsumerWidget {
         const SizedBox(height: 4),
         const Text(
           'Chaque séance fait passer une activité du catalogue. La '
-          'performance saisie devient une note par lecture du barème ; la '
-          'note sportive est la moyenne des séances, pondérée par leur '
-          'coefficient.',
+          'performance saisie devient une note par lecture du barème, et '
+          'chaque séance compte dans la moyenne avec son coefficient.',
           style: TextStyle(color: AppColors.inkMuted, fontSize: 13),
         ),
         const SizedBox(height: 12),
@@ -139,6 +136,13 @@ class SportSection extends ConsumerWidget {
                     sousModule: entree.sousModule,
                     seance: entree.seance,
                     activite: activitesById[entree.seance.activiteId],
+                    avancement: notesSport == null || !apprenantsAsync.hasValue
+                        ? null
+                        : avancementDeLaSeance(
+                            seanceId: entree.sousModule.id,
+                            notes: notesSport,
+                            apprenants: idsApprenants,
+                          ),
                     onOuvrir: () {
                       final activite = activitesById[entree.seance.activiteId];
                       if (activite == null) return;
@@ -183,6 +187,7 @@ class _SeanceTile extends StatelessWidget {
     required this.sousModule,
     required this.seance,
     required this.activite,
+    required this.avancement,
     required this.onOuvrir,
     required this.onModifier,
     required this.onSupprimer,
@@ -191,6 +196,9 @@ class _SeanceTile extends StatelessWidget {
   final SousModule sousModule;
   final SeanceSportive seance;
   final ActiviteSportive? activite;
+
+  /// Notes saisies sur notes attendues ; `null` le temps du chargement.
+  final ({int saisies, int attendues})? avancement;
   final VoidCallback onOuvrir;
   final VoidCallback onModifier;
   final VoidCallback onSupprimer;
@@ -236,6 +244,9 @@ class _SeanceTile extends StatelessWidget {
                   ],
                 ),
               ),
+              const SizedBox(width: 8),
+              AvancementChip(avancement: avancement),
+              const SizedBox(width: 4),
               IconButton(
                 icon: const Icon(Icons.edit_outlined, size: 18),
                 tooltip: 'Modifier la séance',

@@ -1,12 +1,14 @@
 // Le catalogue en trois familles et le coefficient fixé à la saisie
 // (demande de l'école, 30/12/2026).
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sig_ensoa/modules/scolarite/features/apprenants/avancement_notes.dart';
 import 'package:sig_ensoa/modules/scolarite/features/apprenants/moyennes.dart';
 import 'package:sig_ensoa/modules/scolarite/features/apprenants/register_controle_dialog.dart';
 import 'package:sig_ensoa/modules/scolarite/models/classe.dart';
 import 'package:sig_ensoa/modules/scolarite/models/controle.dart';
 import 'package:sig_ensoa/modules/scolarite/models/matiere.dart';
 import 'package:sig_ensoa/modules/scolarite/models/note.dart';
+import 'package:sig_ensoa/modules/scolarite/models/sous_module.dart';
 
 Controle _controle(String id, ControleType type, num coef, {String? item}) =>
     Controle(
@@ -167,6 +169,115 @@ void main() {
         ),
         13,
       );
+    });
+  });
+
+  test('chaque séance sportive pèse son coefficient, le Sport aucun', () {
+    // Le module Sport garde le coefficient 1 posé par la base : il ne doit
+    // plus compter. Seules ses séances pèsent, chacune à son coefficient.
+    final controles = [
+      _controle('sport', ControleType.sport, 1),
+      _controle('m1', ControleType.module, 1, item: 'topo'),
+    ];
+    const seances = [
+      SousModule(
+        id: 'cross',
+        moduleId: 'sport',
+        nom: 'Cross',
+        coefficient: 3,
+        nature: NatureSousModule.sport,
+      ),
+      SousModule(
+        id: 'corde',
+        moduleId: 'sport',
+        nom: 'Corde',
+        coefficient: 1,
+        nature: NatureSousModule.sport,
+      ),
+    ];
+    final notes = [
+      const Note(
+        id: 'n1',
+        controleId: 'sport',
+        apprenantId: 'a',
+        sousModuleId: 'cross',
+        note: 18,
+      ),
+      const Note(
+        id: 'n2',
+        controleId: 'sport',
+        apprenantId: 'a',
+        sousModuleId: 'corde',
+        note: 10,
+      ),
+      _note('m1', 'topo', 8),
+    ];
+    // (18×3 + 10×1 + 8×1) / 5 = 14,4
+    expect(
+      moyenneGenerale(
+        controles: controles,
+        notes: notes,
+        coefMatiereById: const {},
+        sousModules: seances,
+      ),
+      closeTo(14.4, 1e-9),
+    );
+  });
+
+  group('notes saisies sur notes attendues', () {
+    Note n(String c, String? m, String a, {String? seance}) => Note(
+      id: '$c-$m-$a-$seance',
+      controleId: c,
+      apprenantId: a,
+      matiereId: m,
+      sousModuleId: seance,
+      note: 10,
+    );
+    const eleves = {'a', 'b', 'c'};
+
+    test('un module attend une note par élève', () {
+      final av = avancementDesNotes(
+        controle: _controle('m1', ControleType.module, 2, item: 'topo'),
+        notes: [n('m1', 'topo', 'a'), n('m1', 'topo', 'b')],
+        apprenants: eleves,
+        matieresDuControle: const [],
+      );
+      expect((av.saisies, av.attendues), (2, 3));
+    });
+
+    test('un contrôle continu attend une note par élève et par matière', () {
+      final av = avancementDesNotes(
+        controle: _controle('cc1', ControleType.continu, 1),
+        notes: [
+          n('cc1', 'maths', 'a'),
+          n('cc1', 'fr', 'a'),
+          n('cc1', 'maths', 'b'),
+          // Un élève parti de la phase ne compte plus.
+          n('cc1', 'maths', 'parti'),
+        ],
+        apprenants: eleves,
+        matieresDuControle: const [
+          ControleMatiere(
+            controleId: 'cc1',
+            matiereId: 'maths',
+            coefficient: 1,
+          ),
+          ControleMatiere(controleId: 'cc1', matiereId: 'fr', coefficient: 2),
+        ],
+      );
+      expect((av.saisies, av.attendues), (3, 6));
+    });
+
+    test('une séance attend une note par élève', () {
+      final av = avancementDeLaSeance(
+        seanceId: 'cross',
+        notes: [
+          n('sport', null, 'a', seance: 'cross'),
+          n('sport', null, 'b', seance: 'corde'),
+        ],
+        apprenants: eleves,
+      );
+      expect((av.saisies, av.attendues), (1, 3));
     });
   });
 
