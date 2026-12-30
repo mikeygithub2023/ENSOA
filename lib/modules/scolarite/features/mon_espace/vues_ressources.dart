@@ -15,6 +15,7 @@
 // résultat : c'est la décision de l'école, et `qcm_mes_compositions` ne sert
 // de toute façon pas la note à cette couche.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:sig_ensoa/core/format.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -472,6 +473,22 @@ class CarteDevoir extends StatelessWidget {
     final commence = composition != null && !remis;
     final remise = devoir.dateRemise;
     final depasse = !remis && devoir.echeanceDepassee;
+    final pasEncore =
+        devoir.dateSeance != null &&
+        DateTime.now().isBefore(devoir.dateSeance!);
+    // Règle du 30/12/2026 : pas de composition hors délai, et seulement dans
+    // l'APK. Une copie commencée s'ouvre encore — pour que le serveur la
+    // ferme, puisqu'elle ne se reprend pas.
+    final String? raisonFermee = kIsWeb
+        ? 'Les devoirs se composent dans l\'application Espace Élève.'
+        : commence
+        ? null
+        : depasse
+        ? 'Le délai est passé : ce devoir ne se compose plus.'
+        : pasEncore
+        ? 'Ce devoir s\'ouvre le '
+              '${jourEtHeure(devoir.dateSeance!, _jourFmt.format(devoir.dateSeance!))}.'
+        : null;
 
     final teinte = remis
         ? AppColors.success
@@ -529,9 +546,9 @@ class CarteDevoir extends StatelessWidget {
                             label: remis
                                 ? 'Remis'
                                 : commence
-                                ? 'Commencé'
+                                ? 'Interrompu'
                                 : depasse
-                                ? 'Hors délai'
+                                ? 'Délai passé'
                                 : 'À rendre',
                             level: remis
                                 ? AlertLevel.success
@@ -587,7 +604,9 @@ class CarteDevoir extends StatelessWidget {
                               const SizedBox(width: 8),
                               const Expanded(
                                 child: Text(
-                                  'Composition commencée : le temps court déjà.',
+                                  'Copie interrompue : un devoir ne se reprend '
+                                  'pas. L\'ouvrir la remet, avec les réponses '
+                                  'déjà enregistrées.',
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w700,
@@ -599,7 +618,17 @@ class CarteDevoir extends StatelessWidget {
                           ),
                         ),
                       ],
-                      if (!remis) ...[
+                      if (!remis && raisonFermee != null) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          raisonFermee,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            height: 1.4,
+                            color: AppColors.inkMuted,
+                          ),
+                        ),
+                      ] else if (!remis) ...[
                         const SizedBox(height: 12),
                         SizedBox(
                           width: double.infinity,
@@ -613,7 +642,9 @@ class CarteDevoir extends StatelessWidget {
                               extra: devoir,
                             ),
                             icon: const Icon(Icons.edit_note_rounded, size: 19),
-                            label: Text(commence ? 'Reprendre' : 'Composer'),
+                            label: Text(
+                              commence ? 'Ouvrir ma copie' : 'Composer',
+                            ),
                           ),
                         ),
                       ],

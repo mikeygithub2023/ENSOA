@@ -33,10 +33,104 @@ class QuestionSujet {
 }
 
 /// L'ouverture du sujet, vue du serveur.
-class OuvertureDevoir {
-  const OuvertureDevoir({required this.demarreA, this.secondesRestantes});
+/// L'issue de l'ouverture d'un sujet, dite par le serveur (`qcm_ouvrir`,
+/// règle du 30/12/2026 : un devoir se compose d'une traite, dans son délai).
+enum EtatOuverture {
+  /// La copie est ouverte, le chronomètre court.
+  ouvert,
 
-  final DateTime demarreA;
+  /// La copie est déjà close.
+  dejaRemis,
+
+  /// Le devoir n'est pas encore ouvert.
+  pasEncore,
+
+  /// Le devoir est clos, la copie n'a jamais été ouverte.
+  echeancePassee,
+
+  /// La limite était passée : la copie vient d'être close.
+  tempsEcoule,
+
+  /// La copie avait déjà été ouverte : elle vient d'être close.
+  fermeReprise,
+}
+
+EtatOuverture etatOuvertureFromString(String valeur) => switch (valeur) {
+  'ouvert' => EtatOuverture.ouvert,
+  'deja_remis' => EtatOuverture.dejaRemis,
+  'pas_encore' => EtatOuverture.pasEncore,
+  'echeance_passee' => EtatOuverture.echeancePassee,
+  'temps_ecoule' => EtatOuverture.tempsEcoule,
+  'ferme_reprise' => EtatOuverture.fermeReprise,
+  // Un état inconnu d'une version future : on ne compose pas.
+  _ => EtatOuverture.dejaRemis,
+};
+
+/// Le délai entre la mise en arrière-plan et le jugement : le temps qu'une
+/// sonnerie s'installe. Au-delà, ce n'est pas un appel, c'est une sortie.
+const delaiAvantJugementDeSortie = Duration(milliseconds: 1500);
+
+/// Pendant un appel, on regarde toutes les deux secondes s'il dure encore.
+/// Trois regards sans appel (six secondes) alors que l'élève n'est pas
+/// revenu : il est sorti.
+const toursSansAppelAvantSortie = 3;
+
+/// Ce que l'écran dit quand le serveur n'ouvre pas le sujet.
+({String titre, String texte}) impasseDeLOuverture(OuvertureDevoir o) {
+  String jour(DateTime d) {
+    String deux(int n) => n.toString().padLeft(2, '0');
+    final date = '${deux(d.day)}/${deux(d.month)}/${d.year}';
+    return d.hour == 0 && d.minute == 0
+        ? 'le $date'
+        : 'le $date à ${deux(d.hour)}h${deux(d.minute)}';
+  }
+
+  return switch (o.etat) {
+    EtatOuverture.pasEncore => (
+      titre: 'Devoir pas encore ouvert',
+      texte: o.debut == null
+          ? 'Ce devoir n\'est pas encore ouvert.'
+          : 'Ce devoir s\'ouvre ${jour(o.debut!)}. Revenez à ce moment-là.',
+    ),
+    EtatOuverture.echeancePassee => (
+      titre: 'Délai passé',
+      texte:
+          'Le délai de ce devoir est passé : il ne se compose plus. '
+          'Voyez votre instructeur.',
+    ),
+    EtatOuverture.tempsEcoule => (
+      titre: 'Temps écoulé',
+      texte:
+          'Le temps de ce devoir est écoulé : votre copie a été remise avec '
+          'les réponses déjà enregistrées.',
+    ),
+    EtatOuverture.fermeReprise => (
+      titre: 'Copie remise',
+      texte:
+          'Vous aviez déjà ouvert ce devoir et l\'avez quitté : un devoir ne '
+          'se reprend pas. Votre copie a été remise avec les réponses déjà '
+          'enregistrées.',
+    ),
+    EtatOuverture.dejaRemis || EtatOuverture.ouvert => (
+      titre: 'Déjà composé',
+      texte: 'Vous avez déjà composé ce devoir.',
+    ),
+  };
+}
+
+class OuvertureDevoir {
+  const OuvertureDevoir({
+    this.etat = EtatOuverture.ouvert,
+    this.demarreA,
+    this.secondesRestantes,
+    this.debut,
+  });
+
+  final EtatOuverture etat;
+  final DateTime? demarreA;
+
+  /// L'heure d'ouverture du devoir, pour dire « s'ouvre le … ».
+  final DateTime? debut;
 
   /// Nul quand le devoir n'est pas limité dans le temps.
   final int? secondesRestantes;

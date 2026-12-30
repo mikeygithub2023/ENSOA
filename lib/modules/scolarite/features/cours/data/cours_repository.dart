@@ -300,9 +300,18 @@ extension ResultatsRepository on CoursRepository {
   /// demandeur que celles de sa division — le cloisonnement est garanti
   /// côté serveur.
   Future<List<ResultatDevoir>> fetchResultats(String devoirId) async {
+    // Les copies que personne ne fermera — l'élève n'est jamais revenu —
+    // partent d'abord en « temps écoulé » si leur limite est passée.
+    await scolarite.rpc(
+      'qcm_clore_les_copies_echues',
+      params: {'p_devoir_id': devoirId},
+    );
     final rows = await scolarite
         .from('qcm_participations')
-        .select('apprenant_id, note, bareme, terminee_at, hors_delai')
+        .select(
+          'apprenant_id, note, bareme, terminee_at, hors_delai, '
+          'motif_fermeture, appels',
+        )
         .eq('devoir_id', devoirId);
     return rows.map(ResultatDevoir.fromJson).toList();
   }

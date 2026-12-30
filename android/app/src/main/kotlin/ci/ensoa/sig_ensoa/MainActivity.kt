@@ -1,8 +1,12 @@
 package ci.ensoa.sig_ensoa
 
+import android.content.Context
+import android.media.AudioManager
 import android.os.Bundle
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     /**
@@ -53,5 +57,51 @@ class MainActivity : FlutterActivity() {
             )
         }
         super.onCreate(savedInstanceState)
+    }
+
+    /**
+     * Le canal de la composition d'un devoir (règle du 30/12/2026 : sortir
+     * de l'application remet la copie, un appel ne la ferme pas).
+     *
+     *  - `ecranAllume(bool)` : l'écran reste allumé pendant la composition.
+     *    CE N'EST PAS DU CONFORT : Android met l'application en arrière-plan
+     *    quand l'écran s'éteint, le même signal qu'une sortie. Sans ce
+     *    drapeau, l'élève qui réfléchit plus longtemps que la mise en veille
+     *    verrait sa copie partir. Android le retire seul si l'activité meurt.
+     *
+     *  - `enAppel()` : un appel sonne ou est en cours. Lu sur le mode audio
+     *    du système, qui ne demande AUCUNE permission : sonnerie, appel
+     *    téléphonique, ou appel par une application (WhatsApp…).
+     */
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "ci.ensoa/composition",
+        ).setMethodCallHandler { appel, reponse ->
+            when (appel.method) {
+                "ecranAllume" -> {
+                    val allume = appel.arguments as? Boolean ?: false
+                    runOnUiThread {
+                        if (allume) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        } else {
+                            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        }
+                    }
+                    reponse.success(null)
+                }
+                "enAppel" -> {
+                    val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    val mode = audio.mode
+                    reponse.success(
+                        mode == AudioManager.MODE_RINGTONE ||
+                            mode == AudioManager.MODE_IN_CALL ||
+                            mode == AudioManager.MODE_IN_COMMUNICATION,
+                    )
+                }
+                else -> reponse.notImplemented()
+            }
+        }
     }
 }

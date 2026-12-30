@@ -22,6 +22,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sig_ensoa/core/ecran_composition.dart';
 
 import 'package:sig_ensoa/modules/scolarite/features/mon_espace/composer_devoir_screen.dart';
 import 'package:sig_ensoa/modules/scolarite/features/mon_espace/data/espace_eleve_repository.dart';
@@ -100,16 +101,45 @@ class _DepotFactice extends EspaceEleveRepository {
   int ouvertures = 0;
   List<String>? remises;
 
+  /// Ce que le serveur répond à l'ouverture (règle du 30/12/2026).
+  EtatOuverture etatALOuverture = EtatOuverture.ouvert;
+
+  /// Les copies quittées, et les enregistrements au fil de l'eau.
+  List<String>? quittees;
+  final List<List<String>> enregistrements = [];
+
+  /// Faux : le serveur dit la copie close au prochain enregistrement.
+  bool copieOuverte = true;
+
   @override
-  Future<OuvertureDevoir> commencer(String devoirId) async {
+  Future<OuvertureDevoir> ouvrir(String devoirId) async {
     ouvertures++;
     final message = echoueALOuverture;
     if (message != null) throw Exception(message);
     return OuvertureDevoir(
+      etat: etatALOuverture,
       demarreA: DateTime(2026, 11, 30, 8),
       secondesRestantes: secondesRestantes,
+      debut: DateTime(2027, 1, 5, 8),
     );
   }
+
+  @override
+  Future<bool> enregistrer(
+    String devoirId,
+    Iterable<String> propositions,
+  ) async {
+    enregistrements.add(propositions.toList());
+    return copieOuverte;
+  }
+
+  @override
+  Future<void> quitter(String devoirId, Iterable<String> propositions) async {
+    quittees = propositions.toList();
+  }
+
+  @override
+  Future<void> signalerAppel(String devoirId) async {}
 
   @override
   Future<List<QuestionSujet>> sujet(String devoirId) async => questions;
@@ -123,10 +153,26 @@ class _DepotFactice extends EspaceEleveRepository {
   Future<List<MaComposition>> mesCompositions() async => compositions;
 }
 
+/// Le canal Android, simulé : l'écran ne s'éteint pas, et l'appel est ce
+/// que l'épreuve décide.
+class _EcranFactice extends EcranComposition {
+  _EcranFactice();
+
+  bool appel = false;
+  final List<bool> allumages = [];
+
+  @override
+  Future<void> ecranAllume(bool allume) async => allumages.add(allume);
+
+  @override
+  Future<bool> enAppel() async => appel;
+}
+
 Future<void> ouvrirLaComposition(
   WidgetTester tester,
   EspaceEleveRepository depot, {
   Cours? sujet,
+  EcranComposition? ecran,
 }) async {
   tester.view.physicalSize = const Size(1400, 1800);
   tester.view.devicePixelRatio = 1.0;
@@ -134,7 +180,10 @@ Future<void> ouvrirLaComposition(
 
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [espaceEleveRepositoryProvider.overrideWithValue(depot)],
+      overrides: [
+        espaceEleveRepositoryProvider.overrideWithValue(depot),
+        ecranCompositionProvider.overrideWithValue(ecran ?? _EcranFactice()),
+      ],
       child: MaterialApp(
         home: Scaffold(
           body: Padding(
@@ -341,6 +390,145 @@ void main() {
         ],
       ),
     ];
+
+    // --- Règle du 30/12/2026 : un devoir se compose d'une traite. --------
+    Future<void> sortir(WidgetTester tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+    }
+
+    Future<void> revenir(WidgetTester tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+    }
+
+    testWidgets('chaque case cochée part au serveur', (tester) async {
+      final depot = _DepotFactice(questions: deuxQuestions());
+      await ouvrirLaComposition(tester, depot);
+
+      await tester.tap(find.text('Proposition B'));
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(depot.enregistrements.last, ['p2']);
+    });
+
+    testWidgets('quitter l’application remet la copie, cochée comprise', (
+      tester,
+    ) async {
+      final depot = _DepotFactice(questions: deuxQuestions());
+      await ouvrirLaComposition(tester, depot);
+      await tester.tap(find.text('Proposition A'));
+      await tester.pump();
+
+      await sortir(tester);
+      await tester.pump(delaiAvantJugementDeSortie);
+      await tester.pump();
+
+      expect(depot.quittees, ['p1']);
+      await revenir(tester);
+      await tester.pump();
+      expect(find.textContaining('remise d\'office'), findsOneWidget);
+      expect(find.text('Proposition A'), findsNothing);
+    });
+
+    testWidgets('un aller-retour plus bref que le jugement ne ferme rien', (
+      tester,
+    ) async {
+      final depot = _DepotFactice(questions: deuxQuestions());
+      await ouvrirLaComposition(tester, depot);
+
+      await sortir(tester);
+      await revenir(tester);
+      await tester.pump(delaiAvantJugementDeSortie);
+      await tester.pump();
+
+      expect(depot.quittees, isNull);
+      expect(find.text('Proposition A'), findsOneWidget);
+    });
+
+    testWidgets('un appel reçu ne ferme pas la copie', (tester) async {
+      final depot = _DepotFactice(questions: deuxQuestions());
+      final ecran = _EcranFactice()..appel = true;
+      await ouvrirLaComposition(tester, depot, ecran: ecran);
+
+      await sortir(tester);
+      await tester.pump(delaiAvantJugementDeSortie);
+      await tester.pump(const Duration(seconds: 10));
+
+      expect(depot.quittees, isNull, reason: 'l’appel dure encore');
+      await revenir(tester);
+      await tester.pump();
+      expect(find.text('Proposition A'), findsOneWidget);
+    });
+
+    testWidgets('l’appel fini sans retour, la copie part', (tester) async {
+      final depot = _DepotFactice(questions: deuxQuestions());
+      final ecran = _EcranFactice()..appel = true;
+      await ouvrirLaComposition(tester, depot, ecran: ecran);
+
+      await sortir(tester);
+      await tester.pump(delaiAvantJugementDeSortie);
+      await tester.pump(const Duration(seconds: 4));
+      expect(depot.quittees, isNull);
+
+      ecran.appel = false;
+      for (var i = 0; i < toursSansAppelAvantSortie + 1; i++) {
+        await tester.pump(const Duration(seconds: 2));
+      }
+      expect(depot.quittees, isNotNull);
+    });
+
+    testWidgets('l’écran reste allumé pendant la composition', (tester) async {
+      final ecran = _EcranFactice();
+      await ouvrirLaComposition(
+        tester,
+        _DepotFactice(questions: deuxQuestions()),
+        ecran: ecran,
+      );
+      expect(ecran.allumages, [true]);
+    });
+
+    testWidgets('le serveur clos la copie : l’écran le dit', (tester) async {
+      final depot = _DepotFactice(questions: deuxQuestions())
+        ..copieOuverte = false;
+      await ouvrirLaComposition(tester, depot);
+
+      await tester.tap(find.text('Proposition A'));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+
+      expect(find.textContaining('Le temps est écoulé'), findsOneWidget);
+    });
+
+    for (final (etat, attendu) in [
+      (EtatOuverture.pasEncore, 'pas encore ouvert'),
+      (EtatOuverture.echeancePassee, 'Délai passé'),
+      (EtatOuverture.fermeReprise, 'ne se reprend pas'),
+      (EtatOuverture.tempsEcoule, 'Temps écoulé'),
+    ]) {
+      testWidgets('ouverture refusée : ${etat.name}', (tester) async {
+        final depot = _DepotFactice(questions: deuxQuestions())
+          ..etatALOuverture = etat;
+        await ouvrirLaComposition(tester, depot);
+
+        expect(find.textContaining(attendu), findsWidgets);
+        expect(find.text('Proposition A'), findsNothing);
+      });
+    }
+
+    testWidgets('le retour demande avant de remettre', (tester) async {
+      final depot = _DepotFactice(questions: deuxQuestions());
+      await ouvrirLaComposition(tester, depot);
+
+      await tester.tap(find.byTooltip('Revenir à mon espace'));
+      await tester.pumpAndSettle();
+      expect(find.text('Quitter le devoir'), findsOneWidget);
+      expect(depot.remises, isNull);
+
+      await tester.tap(find.text('Remettre et quitter'));
+      await tester.pumpAndSettle();
+      expect(depot.remises, isNotNull);
+    });
 
     testWidgets('le sujet se présente dans l’ordre reçu', (tester) async {
       await ouvrirLaComposition(

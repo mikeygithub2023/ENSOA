@@ -1,7 +1,7 @@
 name: sig_ensoa
 description: "ERP de l'ENSOA — scolarité et soutien technique, une seule application."
 publish_to: 'none'
-version: 4.1.5+2008
+version: 4.1.6+2009
 
 environment:
   sdk: ^3.12.2

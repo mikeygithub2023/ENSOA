@@ -367,7 +367,26 @@ class ResultatDevoir {
     required this.bareme,
     this.terminee,
     this.horsDelai = false,
+    this.motifFermeture,
+    this.appels = 0,
   });
+
+  /// Pourquoi la copie s'est fermée (règle du 30/12/2026) : `remise`,
+  /// `sortie`, `reprise`, `temps_ecoule`. Nul pour les copies d'avant.
+  final String? motifFermeture;
+
+  /// Appels reçus pendant la composition : ils ne ferment pas la copie,
+  /// l'instructeur en voit le compte.
+  final int appels;
+
+  /// Ce que l'instructeur lit de la fermeture, quand ce n'est pas une
+  /// remise ordinaire.
+  String? get fermetureLabel => switch (motifFermeture) {
+    'sortie' => 'Fermée : sortie de l\'application',
+    'reprise' => 'Fermée : sujet rouvert',
+    'temps_ecoule' => 'Fermée : temps écoulé',
+    _ => null,
+  };
 
   final String apprenantId;
   final int note;
@@ -401,6 +420,8 @@ class ResultatDevoir {
           ? null
           : DateTime.parse(json['terminee_at'] as String),
       horsDelai: json['hors_delai'] as bool? ?? false,
+      motifFermeture: json['motif_fermeture'] as String?,
+      appels: json['appels'] as int? ?? 0,
     );
   }
 }

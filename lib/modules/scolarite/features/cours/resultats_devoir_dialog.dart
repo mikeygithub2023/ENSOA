@@ -348,6 +348,30 @@ class _LigneResultat extends StatelessWidget {
                         level: AlertLevel.critical,
                       ),
                     ],
+                    // Règle du 30/12/2026 : la copie fermée d'office, et les
+                    // appels qui ne l'ont pas fermée.
+                    if (resultat?.fermetureLabel != null ||
+                        (resultat?.appels ?? 0) > 0) ...[
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          if (resultat!.fermetureLabel != null)
+                            StatusChip(
+                              label: resultat.fermetureLabel!,
+                              level: AlertLevel.warning,
+                            ),
+                          if (resultat.appels > 0)
+                            StatusChip(
+                              label: resultat.appels == 1
+                                  ? '1 appel reçu'
+                                  : '${resultat.appels} appels reçus',
+                              level: AlertLevel.info,
+                            ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),

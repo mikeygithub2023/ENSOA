@@ -21,10 +21,12 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:sig_ensoa/core/ecran_composition.dart';
 import 'package:sig_ensoa/core/erreurs.dart';
 import 'package:sig_ensoa/core/theme.dart' hide AlertLevel, AlertLevelColor;
 import '../../models/cours.dart';
@@ -43,37 +45,85 @@ class ComposerDevoirScreen extends ConsumerStatefulWidget {
       _ComposerDevoirScreenState();
 }
 
-class _ComposerDevoirScreenState extends ConsumerState<ComposerDevoirScreen> {
+class _ComposerDevoirScreenState extends ConsumerState<ComposerDevoirScreen>
+    with WidgetsBindingObserver {
   List<QuestionSujet>? _questions;
   final Set<String> _cochees = {};
 
   Timer? _horloge;
   int? _restant;
 
+  /// Les cases cochées partent au serveur un instant après le dernier
+  /// geste : une rafale de cases fait un seul envoi.
+  Timer? _sauvegarde;
+
+  /// Pendant un appel, on guette sa fin : l'élève qui raccroche puis va
+  /// ailleurs au lieu de revenir est sorti.
+  Timer? _guetAppel;
+  bool _enAppel = false;
+  bool _sortieEnCours = false;
+
   bool _chargement = true;
   bool _remise = false;
   bool _remis = false;
+
+  /// Pourquoi la copie est close quand ce n'est pas l'élève qui l'a remise.
+  String? _fermeture;
+
+  /// Ce qui empêche de composer : pas encore ouvert, délai passé…
+  ({String titre, String texte})? _impasse;
   String? _erreur;
+
+  late final EcranComposition _ecran;
+
+  bool get _compose =>
+      _questions != null && !_remis && !_remise && _impasse == null;
 
   @override
   void initState() {
     super.initState();
+    _ecran = ref.read(ecranCompositionProvider);
+    if (kIsWeb) {
+      // La règle d'une copie qui se ferme à la sortie ne tient que dans
+      // l'APK : le navigateur ne distingue pas un appel d'un changement
+      // d'onglet, et laisse capturer l'écran.
+      _chargement = false;
+      _impasse = (
+        titre: 'Devoir à composer dans l\'application',
+        texte:
+            'Les devoirs se composent dans l\'application Espace Élève '
+            'installée sur votre téléphone, qui protège votre copie. '
+            'Ouvrez-la pour composer.',
+      );
+      return;
+    }
+    WidgetsBinding.instance.addObserver(this);
     _ouvrir();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _horloge?.cancel();
+    _sauvegarde?.cancel();
+    _guetAppel?.cancel();
+    _ecran.ecranAllume(false);
     super.dispose();
   }
 
   Future<void> _ouvrir() async {
     final depot = ref.read(espaceEleveRepositoryProvider);
     try {
-      // L'ordre compte : on arme le chronomètre AVANT de servir le sujet. Un
-      // élève qui lirait les questions pendant que la minuterie n'a pas
-      // démarré gagnerait le temps du chargement.
-      final ouverture = await depot.commencer(widget.devoir.id);
+      final ouverture = await depot.ouvrir(widget.devoir.id);
+      if (ouverture.etat != EtatOuverture.ouvert) {
+        if (!mounted) return;
+        ref.invalidate(mesCompositionsProvider);
+        setState(() {
+          _chargement = false;
+          _impasse = impasseDeLOuverture(ouverture);
+        });
+        return;
+      }
       final questions = await depot.sujet(widget.devoir.id);
       if (!mounted) return;
       setState(() {
@@ -81,6 +131,7 @@ class _ComposerDevoirScreenState extends ConsumerState<ComposerDevoirScreen> {
         _restant = ouverture.secondesRestantes;
         _chargement = false;
       });
+      unawaited(_ecran.ecranAllume(true));
       if (ouverture.chronometre) _demarrerHorloge();
     } catch (e) {
       if (!mounted) return;
@@ -99,13 +150,139 @@ class _ComposerDevoirScreenState extends ConsumerState<ComposerDevoirScreen> {
       if (restant <= 1) {
         _horloge?.cancel();
         setState(() => _restant = 0);
-        // Le temps est écoulé : on remet ce qui est coché plutôt que de
-        // laisser l'élève devant un écran mort.
         _remettre(automatique: true);
         return;
       }
       setState(() => _restant = restant - 1);
     });
+  }
+
+  // --- La sortie de l'application -------------------------------------------
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!_compose) return;
+    switch (state) {
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+        if (!_sortieEnCours && !_enAppel) _surSortie();
+      case AppLifecycleState.resumed:
+        // Retour après un appel : on reprend où l'on était, le temps a
+        // couru pendant l'appel.
+        _guetAppel?.cancel();
+        _enAppel = false;
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.detached:
+        // `inactive` : volet des notifications, boîte système. Rien n'est
+        // quitté.
+        break;
+    }
+  }
+
+  bool get _auPremierPlan =>
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
+  Future<void> _surSortie() async {
+    _sortieEnCours = true;
+    // Le temps que la sonnerie s'installe : l'appel entrant met
+    // l'application en arrière-plan à l'instant où il sonne.
+    await Future<void>.delayed(delaiAvantJugementDeSortie);
+    if (!mounted || !_compose) return;
+    if (_auPremierPlan) {
+      _sortieEnCours = false;
+      return;
+    }
+    if (await _ecran.enAppel()) {
+      _enAppel = true;
+      _sortieEnCours = false;
+      unawaited(
+        ref
+            .read(espaceEleveRepositoryProvider)
+            .signalerAppel(widget.devoir.id)
+            .catchError((_) {}),
+      );
+      var sansAppel = 0;
+      _guetAppel?.cancel();
+      _guetAppel = Timer.periodic(const Duration(seconds: 2), (t) async {
+        if (!mounted || _auPremierPlan || !_compose) {
+          t.cancel();
+          return;
+        }
+        if (await _ecran.enAppel()) {
+          sansAppel = 0;
+          return;
+        }
+        // L'appel est fini et l'élève n'est pas revenu : il est sorti.
+        if (++sansAppel >= toursSansAppelAvantSortie) {
+          t.cancel();
+          _enAppel = false;
+          _quitter();
+        }
+      });
+      return;
+    }
+    _quitter();
+  }
+
+  /// La copie part avec ce qu'elle porte. Si le réseau manque, le serveur la
+  /// fermera à la prochaine ouverture : elle ne se rouvre pas.
+  Future<void> _quitter() async {
+    _horloge?.cancel();
+    _sauvegarde?.cancel();
+    setState(() {
+      _remise = true;
+      _fermeture =
+          'Vous avez quitté l\'application pendant la composition : votre '
+          'copie a été remise d\'office, avec les réponses que vous aviez '
+          'cochées. Un devoir ne se reprend pas.';
+    });
+    try {
+      await ref
+          .read(espaceEleveRepositoryProvider)
+          .quitter(widget.devoir.id, _cochees);
+    } catch (_) {
+      // Pas de réseau : le serveur fermera la copie quand elle sera
+      // rouverte. L'élève n'y peut rien et n'a rien à faire.
+    }
+    unawaited(_ecran.ecranAllume(false));
+    ref.invalidate(mesCompositionsProvider);
+    if (!mounted) return;
+    setState(() {
+      _remis = true;
+      _remise = false;
+    });
+  }
+
+  // --- L'enregistrement au fil de l'eau -------------------------------------
+
+  void _basculer(String id) {
+    setState(() {
+      _cochees.contains(id) ? _cochees.remove(id) : _cochees.add(id);
+    });
+    _sauvegarde?.cancel();
+    _sauvegarde = Timer(const Duration(milliseconds: 400), _enregistrer);
+  }
+
+  Future<void> _enregistrer() async {
+    if (!_compose) return;
+    try {
+      final ouverte = await ref
+          .read(espaceEleveRepositoryProvider)
+          .enregistrer(widget.devoir.id, _cochees);
+      if (ouverte || !mounted || !_compose) return;
+      // Le serveur a clos la copie : la limite est passée.
+      _horloge?.cancel();
+      unawaited(_ecran.ecranAllume(false));
+      ref.invalidate(mesCompositionsProvider);
+      setState(() {
+        _remis = true;
+        _fermeture =
+            'Le temps est écoulé : votre copie a été remise avec les '
+            'réponses déjà enregistrées.';
+      });
+    } catch (_) {
+      // Un envoi perdu se rattrape au suivant, et à la remise.
+    }
   }
 
   int get _repondues {
@@ -148,8 +325,35 @@ class _ComposerDevoirScreenState extends ConsumerState<ComposerDevoirScreen> {
     if (confirme == true) await _remettre();
   }
 
+  /// Quitter l'écran, c'est remettre : on le dit avant.
+  Future<void> _confirmerPuisQuitter() async {
+    final confirme = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('Quitter le devoir'),
+        content: const Text(
+          'Quitter le devoir remet votre copie, avec les réponses cochées. '
+          'Un devoir ne se reprend pas.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Continuer à composer'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Remettre et quitter'),
+          ),
+        ],
+      ),
+    );
+    if (confirme == true) await _remettre();
+  }
+
   Future<void> _remettre({bool automatique = false}) async {
     if (_remise || _remis) return;
+    _sauvegarde?.cancel();
     setState(() {
       _remise = true;
       _erreur = null;
@@ -159,11 +363,17 @@ class _ComposerDevoirScreenState extends ConsumerState<ComposerDevoirScreen> {
           .read(espaceEleveRepositoryProvider)
           .remettre(widget.devoir.id, _cochees);
       _horloge?.cancel();
+      unawaited(_ecran.ecranAllume(false));
       ref.invalidate(mesCompositionsProvider);
       if (!mounted) return;
       setState(() {
         _remis = true;
         _remise = false;
+        if (automatique) {
+          _fermeture =
+              'Le temps est écoulé : votre copie est partie d\'elle-même, '
+              'avec les réponses cochées.';
+        }
       });
     } catch (e) {
       if (!mounted) return;
@@ -179,27 +389,34 @@ class _ComposerDevoirScreenState extends ConsumerState<ComposerDevoirScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // ⚠ CET ÉCRAN EST UNE ROUTE DE PLEIN ÉCRAN, pas un onglet : il porte
-    // donc lui-même son `Scaffold`, sa `SafeArea` et ses marges. Sans eux —
-    // c'était le cas jusqu'au 09/12/2026 — le bandeau du haut passait sous
-    // la barre d'état et la rangée du bas sous la barre de navigation
-    // gestuelle : l'élève voyait son chronomètre et son bouton « Remettre »
-    // amputés par le système.
-    return Scaffold(
-      backgroundColor: AppColors.canvas,
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: _contenu(context),
+    return PopScope(
+      // Le retour du téléphone ne fait pas sortir en silence : il demande.
+      canPop: !_compose,
+      onPopInvokedWithResult: (aQuitte, _) {
+        if (!aQuitte && _compose) _confirmerPuisQuitter();
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.canvas,
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: _contenu(context),
+          ),
         ),
       ),
     );
   }
 
   Widget _contenu(BuildContext context) {
-    if (_remis) return _CopieRemise(titre: widget.devoir.titre);
+    if (_remis) {
+      return _CopieRemise(titre: widget.devoir.titre, fermeture: _fermeture);
+    }
     if (_chargement) {
       return const Center(child: CircularProgressIndicator());
+    }
+    final impasse = _impasse;
+    if (impasse != null) {
+      return _Impasse(titre: impasse.titre, texte: impasse.texte);
     }
 
     final questions = _questions;
@@ -220,7 +437,7 @@ class _ComposerDevoirScreenState extends ConsumerState<ComposerDevoirScreen> {
           repondues: _repondues,
           total: questions.length,
           restant: _restant,
-          surQuitter: _remise ? null : () => context.pop(),
+          surQuitter: _remise ? null : _confirmerPuisQuitter,
         ),
         const SizedBox(height: 12),
         Expanded(
@@ -233,9 +450,7 @@ class _ComposerDevoirScreenState extends ConsumerState<ComposerDevoirScreen> {
               question: questions[i],
               cochees: _cochees,
               verrouille: _remise,
-              surBascule: (id) => setState(() {
-                _cochees.contains(id) ? _cochees.remove(id) : _cochees.add(id);
-              }),
+              surBascule: _basculer,
             ),
           ),
         ),
@@ -244,14 +459,9 @@ class _ComposerDevoirScreenState extends ConsumerState<ComposerDevoirScreen> {
           Text(_erreur!, style: const TextStyle(color: AppColors.danger)),
         ],
         const SizedBox(height: 12),
-        // Sur un téléphone, l'avertissement et le bouton ne tiennent pas
-        // côte à côte : la phrase se débitait en quatre lignes étroites et le
-        // bouton était comprimé. L'un AU-DESSUS de l'autre, et le bouton
-        // prend toute la largeur — c'est le geste le plus important de
-        // l'écran, il doit se presser sans viser.
         Text(
-          'Une seule composition par devoir : une fois remise, la copie ne '
-          'se reprend pas.',
+          'Restez dans l\'application jusqu\'à la remise : la quitter remet '
+          'votre copie. Un appel reçu ne la ferme pas.',
           style: TextStyle(
             fontSize: 12,
             height: 1.4,
@@ -264,9 +474,6 @@ class _ComposerDevoirScreenState extends ConsumerState<ComposerDevoirScreen> {
           child: FilledButton.icon(
             onPressed: _remise ? null : _confirmerPuisRemettre,
             style: FilledButton.styleFrom(
-              // `minimumSize` et non une hauteur fixe : le bouton ne peut
-              // pas être plus petit que la cible tactile, mais il grandit si
-              // l'élève a choisi une grande police dans Android.
               minimumSize: const Size.fromHeight(48),
             ),
             icon: _remise
@@ -461,9 +668,13 @@ class _CarteQuestion extends StatelessWidget {
 
 /// Après la remise. Pas de note : l'élève voit qu'il a remis, et c'est tout.
 class _CopieRemise extends StatelessWidget {
-  const _CopieRemise({required this.titre});
+  const _CopieRemise({required this.titre, this.fermeture});
 
   final String titre;
+
+  /// Pourquoi la copie est partie sans que l'élève la remette ; nul quand il
+  /// l'a remise lui-même.
+  final String? fermeture;
 
   @override
   Widget build(BuildContext context) {
@@ -489,7 +700,9 @@ class _CopieRemise extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              '« $titre » est remis. Votre instructeur en fait la correction.',
+              fermeture ??
+                  '« $titre » est remis. Votre instructeur en fait la '
+                      'correction.',
               textAlign: TextAlign.center,
               style: TextStyle(color: AppColors.inkMuted),
             ),

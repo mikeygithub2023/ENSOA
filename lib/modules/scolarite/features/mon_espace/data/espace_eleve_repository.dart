@@ -49,14 +49,69 @@ class EspaceEleveRepository {
   ///
   /// Lève si le devoir n'est pas celui de sa phase, ou s'il l'a déjà composé
   /// — le message vient du serveur et se dit tel quel à l'élève.
-  Future<OuvertureDevoir> commencer(String devoirId) async {
-    final rows = await avecReprise(
-      () => scolarite.rpc('qcm_commencer', params: {'p_devoir_id': devoirId}),
+  ///
+  /// RÈGLE DU 30/12/2026 : le serveur refuse hors du délai, et ferme une
+  /// copie déjà ouverte au lieu de la rouvrir. L'issue se lit dans
+  /// [OuvertureDevoir.etat].
+  ///
+  /// ⚠ PAS DE `avecReprise` ICI. Rejouer l'ouverture après une réponse
+  /// perdue serait une réouverture — que le serveur ne pardonne que dans la
+  /// première minute, copie vierge.
+  Future<OuvertureDevoir> ouvrir(String devoirId) async {
+    final rows = await scolarite.rpc(
+      'qcm_ouvrir',
+      params: {'p_devoir_id': devoirId},
     );
     final ligne = (rows as List).first as Map<String, dynamic>;
+    DateTime? instant(String cle) => ligne[cle] == null
+        ? null
+        : DateTime.parse(ligne[cle] as String).toLocal();
     return OuvertureDevoir(
-      demarreA: DateTime.parse(ligne['demarre_a'] as String),
+      etat: etatOuvertureFromString(ligne['etat'] as String),
+      demarreA: instant('demarre_a'),
       secondesRestantes: ligne['secondes_restantes'] as int?,
+      debut: instant('debut'),
+    );
+  }
+
+  /// Les réponses cochées partent au serveur à chaque case : une copie
+  /// fermée d'office est notée sur ce que l'élève avait coché. Rend faux
+  /// quand la copie est close — le temps est passé.
+  Future<bool> enregistrer(
+    String devoirId,
+    Iterable<String> propositions,
+  ) async {
+    final ouverte = await avecReprise(
+      () => scolarite.rpc(
+        'qcm_enregistrer',
+        params: {
+          'p_devoir_id': devoirId,
+          'p_propositions': propositions.toList(),
+        },
+      ),
+    );
+    return ouverte == true;
+  }
+
+  /// L'élève a quitté l'application : la copie part avec ce qu'elle porte.
+  /// Rejouable sans risque.
+  Future<void> quitter(String devoirId, Iterable<String> propositions) async {
+    await avecReprise(
+      () => scolarite.rpc(
+        'qcm_quitter',
+        params: {
+          'p_devoir_id': devoirId,
+          'p_propositions': propositions.toList(),
+        },
+      ),
+    );
+  }
+
+  /// Un appel pendant la composition : il ne ferme rien, il se compte.
+  Future<void> signalerAppel(String devoirId) async {
+    await scolarite.rpc(
+      'qcm_signaler_appel',
+      params: {'p_devoir_id': devoirId},
     );
   }
 
@@ -95,9 +150,7 @@ class EspaceEleveRepository {
 
   /// Ses compositions : ce qu'il a ouvert, ce qu'il a remis. Sans note.
   Future<List<MaComposition>> mesCompositions() async {
-    final rows = await avecReprise(
-      () => scolarite.rpc('qcm_mes_compositions'),
-    );
+    final rows = await avecReprise(() => scolarite.rpc('qcm_mes_compositions'));
     return [
       for (final brut in rows as List)
         MaComposition(
@@ -121,9 +174,7 @@ class EspaceEleveRepository {
   /// Une matière où il n'a aucune note n'est pas rendue : elle n'a pas
   /// encore été évaluée, et ce n'est donc pas un point faible.
   Future<List<NiveauParMatiere>> mesNiveauxParMatiere() async {
-    final rows = await avecReprise(
-      () => scolarite.rpc('mon_profil_matieres'),
-    );
+    final rows = await avecReprise(() => scolarite.rpc('mon_profil_matieres'));
     return niveauxParMatiere([
       for (final ligne in rows as List) ligne as Map<String, dynamic>,
     ]);
@@ -137,9 +188,7 @@ class EspaceEleveRepository {
   /// que des paliers — trois hauteurs, pas une de plus. Voir
   /// `evolution_niveau.dart`, qui porte l'avertissement en entier.
   Future<List<CourbeNiveau>> monEvolutionNiveau() async {
-    final rows = await avecReprise(
-      () => scolarite.rpc('mon_evolution_niveau'),
-    );
+    final rows = await avecReprise(() => scolarite.rpc('mon_evolution_niveau'));
     return courbesDeNiveau([
       for (final ligne in rows as List) ligne as Map<String, dynamic>,
     ]);
