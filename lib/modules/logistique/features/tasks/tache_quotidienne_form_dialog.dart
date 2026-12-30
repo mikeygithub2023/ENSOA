@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:sig_ensoa/core/choisir_heure.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
@@ -86,7 +87,7 @@ class _TacheQuotidienneFormDialogState
 
   Future<void> _choisirHeure() async {
     final base = _echeance ?? DateTime.now();
-    final heure = await showTimePicker(
+    final heure = await choisirHeure(
       context: context,
       initialTime: _aUneHeure
           ? TimeOfDay.fromDateTime(base)

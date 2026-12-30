@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:sig_ensoa/core/choisir_heure.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
@@ -180,7 +181,7 @@ class _RegisterCoursDialogState extends ConsumerState<_RegisterCoursDialog> {
   Future<void> _choisirHeure({required bool seance}) async {
     final base = seance ? _dateSeance : _dateRemise;
     if (base == null) return;
-    final heure = await showTimePicker(
+    final heure = await choisirHeure(
       context: context,
       initialTime: porteUneHeure(base)
           ? TimeOfDay.fromDateTime(base)

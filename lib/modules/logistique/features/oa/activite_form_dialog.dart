@@ -1,5 +1,6 @@
 import 'package:sig_ensoa/core/formulaire.dart';
 import 'package:flutter/material.dart';
+import 'package:sig_ensoa/core/choisir_heure.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:sig_ensoa/modules/logistique/compat.dart';
@@ -64,7 +65,7 @@ class _ActiviteFormDialogState extends ConsumerState<ActiviteFormDialog> {
       lastDate: DateTime.now().add(const Duration(days: 730)),
     );
     if (date == null || !mounted) return;
-    final heure = await showTimePicker(
+    final heure = await choisirHeure(
       context: context,
       initialTime: TimeOfDay.fromDateTime(_date),
     );
@@ -94,7 +95,7 @@ class _ActiviteFormDialogState extends ConsumerState<ActiviteFormDialog> {
       lastDate: DateTime.now().add(const Duration(days: 730)),
     );
     if (date == null || !mounted) return;
-    final heure = await showTimePicker(
+    final heure = await choisirHeure(
       context: context,
       initialTime: TimeOfDay.fromDateTime(depart),
     );

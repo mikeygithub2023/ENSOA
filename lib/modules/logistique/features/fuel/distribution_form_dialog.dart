@@ -1,5 +1,6 @@
 import 'package:sig_ensoa/core/formulaire.dart';
 import 'package:flutter/material.dart';
+import 'package:sig_ensoa/core/choisir_heure.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
@@ -129,7 +130,7 @@ class _DistributionFormDialogState
       lastDate: maintenant,
     );
     if (jour == null || !mounted) return;
-    final heure = await showTimePicker(
+    final heure = await choisirHeure(
       context: context,
       initialTime: TimeOfDay.fromDateTime(_moment),
     );
