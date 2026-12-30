@@ -112,8 +112,7 @@ extension PublicCoursValue on PublicCours {
       'Tous les élèves de la Formation Initiale et de la Formation des '
           'Spécialistes dont l\'accès est actif.',
     PublicCours.modulesArmes =>
-      'Les stagiaires de la Formation Continue dont le stage n\'est ni CA1, '
-          'ni CA2, ni BA1, ni BA2.',
+      'Les stagiaires de la Division de Formation Continue en module arme.',
     _ => 'Les stagiaires de la Formation Continue du stage $label.',
   };
 
