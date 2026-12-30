@@ -5,7 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:sig_ensoa/core/roles.dart';
 import 'package:supabase_flutter/supabase_flutter.dart'
-    show PostgresChangeEvent, RealtimeChannel;
+    show
+        PostgresChangeEvent,
+        PostgresChangeFilter,
+        PostgresChangeFilterType,
+        RealtimeChannel;
 
 import 'package:sig_ensoa/core/sonnerie.dart';
 import 'package:sig_ensoa/core/supabase_client.dart';
@@ -214,6 +218,13 @@ class NotificationsNotifier extends Notifier<List<AppNotification>> {
           event: PostgresChangeEvent.all,
           schema: 'socle',
           table: 'notifications',
+          filter: _moi == null
+              ? null
+              : PostgresChangeFilter(
+                  type: PostgresChangeFilterType.eq,
+                  column: 'profile_id',
+                  value: _moi,
+                ),
           callback: (_) => _rafraichirSansBruit(),
         )
         .subscribe();
@@ -234,10 +245,23 @@ class NotificationsNotifier extends Notifier<List<AppNotification>> {
     } catch (_) {}
   }
 
+  /// Le compte ouvert. Ses notifications seules s'affichent : le serveur
+  /// laisse un administrateur lire toutes les lignes de la table — celles
+  /// des élèves comprises —, et le Commandant de l'école recevait ainsi les
+  /// « Nouveau devoir » de la promotion (30/12/2026). Le filtre est donc posé
+  /// ici, à chaque lecture comme à chaque écriture.
+  String? get _moi => supabase.auth.currentUser?.id;
+
   Future<void> refresh() async {
+    final moi = _moi;
+    if (moi == null) {
+      state = [];
+      return;
+    }
     final rows = await socle
         .from('notifications')
         .select()
+        .eq('profile_id', moi)
         .order('created_at', ascending: false);
     final duServeur = (rows as List)
         .map((r) => _notificationFromRow(r as Map<String, dynamic>))
@@ -293,6 +317,7 @@ class NotificationsNotifier extends Notifier<List<AppNotification>> {
           .from('notifications')
           .update({'read': true})
           .eq('id', id)
+          .eq('profile_id', _moi ?? '')
           .select('id');
       if (touchees.isEmpty) {
         throw Exception("Cette notification n'est pas la vôtre.");
@@ -338,6 +363,7 @@ class NotificationsNotifier extends Notifier<List<AppNotification>> {
           .from('notifications')
           .update({'read': true})
           .inFilter('id', aEteindre)
+          .eq('profile_id', _moi ?? '')
           .select('id');
       final retenues = {for (final r in touchees) r['id'].toString()};
 
